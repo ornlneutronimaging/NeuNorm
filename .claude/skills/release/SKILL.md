@@ -17,7 +17,7 @@ Ask the user for the target version (e.g. `2.0.0`) if not provided, then:
 
 - Working tree clean and synced with the intended source branch.
 - `pixi run test` green locally; `pixi lock --check` passes.
-- Version sanity — confirm an annotated `vX.Y.Z` tag resolves to exactly
+- Version sanity — confirm the tag `vX.Y.Z` resolves to exactly
   `X.Y.Z` (versioningit's `next-version = minor` computes a dev version off the
   *previous* tag, so only the explicit tag yields the intended release number).
 - Prerequisites (ask the user to confirm — do NOT assume):
@@ -141,7 +141,7 @@ went nowhere looks identical to one that worked until you compare the remotes.
 ## 5. Tag
 
 - Tag only once all three remotes point at the same commit (the check above).
-- Annotated tag on `main`: `git tag -a vX.Y.Z -m "NeuNorm vX.Y.Z"` then
+- Lightweight tag on `main`: `git tag vX.Y.Z` then
   `git push origin vX.Y.Z`.
 - Pre-releases: use `vX.Y.ZrcN` — CI routes these to the conda `rc` label and
   PyPI marks them as pre-releases. Note the conda label is chosen by
