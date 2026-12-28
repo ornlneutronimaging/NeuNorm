@@ -28,7 +28,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `background_roi` and `gamma_filter=True`. On clean data with 5 or more counts per pixel, all values of
   an image shift by less than 0.05% on average, because the filter also replaces a few good pixels. A run
   stops when the filter replaced the whole region in an image. The masks do not change, nor do runs
-  without `background_roi` or with `gamma_filter=False`.
+  without `background_roi` or with `gamma_filter=False`. In `normalize_with_dark`, a NaN of the dark frame
+  in a pixel left out per image does not switch the shared-dark correction of the uncertainty off.
   `apply_gamma_filter` takes `return_replaced=True`, and `normalize_transmission` and
   `normalize_with_dark` take `background_exclude`.
 

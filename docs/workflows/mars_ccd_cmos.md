@@ -148,7 +148,8 @@ image is left out of both means for that image as well, whether it is too bright
 by a gamma once. It gets no mask in the output. When the filter replaced every good pixel of the region in
 an image, the run stops; choose a larger region. The filter also replaces about 0.1 to 0.3% of good pixels.
 From 5 counts per pixel on, leaving them out shifts the scale of an image by less than 0.05% on average.
-With `gamma_filter=False` a bright pixel stays in both means, where it cancels.
+With `gamma_filter=False` a bright pixel stays in both means. It cancels only when it is brighter by the same
+factor in sample and open beam. A gamma hit in one sample image does not cancel and lowers that image.
 
 **Metadata** (from files or user):
 - Acquisition time per image

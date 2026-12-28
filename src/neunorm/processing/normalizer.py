@@ -504,8 +504,9 @@ def _roi_dark_mean_covariance(
             # per-spectral. Broadcast the 2D dark variance and sum the kept Var(D) over the shared
             # x, y — never attach a mask with an extra dim to the 2D dark (raises DimensionError).
             var_d = sc.variances(d_roi.data)  # (x, y), units dark**2
-            keep = sc.where(excl, sc.scalar(0.0), sc.scalar(1.0))  # 1 where kept, broadcasts over x,y
-            roi_var_sum = sc.sum(var_d * keep, dim=["x", "y"])  # per extra-dim bin, units dark**2
+            # Selected, not multiplied by 0: an excluded NaN or infinity must not reach the sum.
+            kept_var = sc.where(excl, sc.scalar(0, unit=var_d.unit, dtype=var_d.dtype), var_d)
+            roi_var_sum = sc.sum(kept_var, dim=["x", "y"])  # per extra-dim bin, units dark**2
         else:
             # Spatial (2D) or no mask: mask the 2D dark ROI directly; sc.sum is mask-aware and
             # propagates variance as the sum of the unmasked variances.
