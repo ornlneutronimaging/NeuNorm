@@ -17,8 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   exactly, because a dark frame can match only one of the two times: 30 s sample, 60 s open beam and 60 s
   dark with a dark rate of 5% of the beam give 0.474 instead of 0.5. Images without a readable
   `ExposureTime` are counted in a warning, also with `background_roi`, and the other times are still
-  compared. Several runs with such images used to stop while they were combined; they continue with the
-  same warning. There is no correction by exposure time. Results of runs with equal times do not change;
+  compared. There is no correction by exposure time. Results of runs with equal times do not change;
   **check earlier results if the exposure times could have differed: those without `background_roi`, and
   those with `background_roi` and a dark frame.**
 

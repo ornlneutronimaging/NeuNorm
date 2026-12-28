@@ -154,8 +154,8 @@ leaves an error: 30 s sample, 60 s open beam and 60 s dark with a dark rate of 5
 transmission of 0.5. Use equal times when dark correction matters.
 
 An image without a readable time is left out of the comparison: the known times are still compared, and the
-run warns how many are missing, also with `background_roi` and with several runs. Known times that differ
-between the runs of one kind stop the run. When no image of the sample or of the open beam has a time,
+run warns how many are missing, also with `background_roi`. Several runs of one kind with a missing or
+unreadable time stop when they are combined, as do runs with different times. When no image of the sample or of the open beam has a time,
 nothing can be compared and the run warns. When one TIFF file of a run lacks the tag, all images of that run
 count as missing, because a tag is read only when every file of the run has it.
 

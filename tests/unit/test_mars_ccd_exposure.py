@@ -139,54 +139,6 @@ def test_a_missing_time_beside_equal_ones_is_a_warning(tmp_path, warnings, famil
     assert [message.strip() for message in warnings if f"1 of 2 {family} images" in message]
 
 
-@pytest.mark.parametrize("missing", ["nan", "", "unknown"])
-def test_several_runs_without_a_readable_time_reach_the_warning(tmp_path, warnings, missing):
-    transmission = _run(tmp_path, [[missing], [missing]], [[30.0], [30.0]])
-
-    np.testing.assert_allclose(transmission.values[:, 4:], _TRANSMISSION, rtol=1e-6)
-    assert np.isnan(transmission.coords["ExposureTime"].values).all()
-    assert any("No exposure time could be read for 2 of 2 sample images." in message for message in warnings)
-
-
-def test_a_time_known_in_one_of_several_runs_is_compared(tmp_path, warnings):
-    transmission = _run(tmp_path, [[30.0, 30.0], ["unknown", 30.0]], [[30.0], ["unknown"]])
-
-    np.testing.assert_allclose(transmission.values[:, 4:], _TRANSMISSION, rtol=1e-6)
-    np.testing.assert_allclose(transmission.coords["ExposureTime"].values, [30.0, 30.0])
-    assert any("1 of 4 sample images and 1 of 2 open beam images." in message for message in warnings)
-
-    with pytest.raises(ValueError, match="sample 30, open beam 60"):
-        _run(tmp_path, [[30.0], ["unknown"]], [[60.0], [60.0]])
-
-
-def test_known_times_that_differ_between_runs_stop_beside_a_missing_one(tmp_path):
-    with pytest.raises(ValueError, match="'ExposureTime' of image 0 does not match between the sample runs"):
-        _run(tmp_path, [["unknown"], [30.0], [60.0]], [[30.0]])
-
-
-@pytest.mark.parametrize("times", [[30.0, 29.0, 31.0], [29.0, 30.0, 31.0]], ids=["middle-first", "smallest-first"])
-def test_the_order_of_the_runs_does_not_matter_beside_a_missing_time(tmp_path, times):
-    """29 and 31 differ by more than the tolerance, although both are within it of 30."""
-    with pytest.raises(ValueError, match="does not match between the sample runs"):
-        _run(tmp_path, [*([time] for time in times), ["unknown"]], [[30.0]], metadata_match_atol=1.0)
-
-
-def test_known_times_at_the_tolerance_pass_beside_a_missing_one(tmp_path):
-    transmission = _run(tmp_path, [[30.0], [31.0], ["unknown"]], [[30.0]], metadata_match_atol=1.0)
-
-    np.testing.assert_allclose(transmission.coords["ExposureTime"].values, [30.5])
-
-
-def test_dark_runs_without_a_readable_time_are_combined(tmp_path, warnings):
-    dark = [[_write(tmp_path / f"dark_{i}.tiff", np.full((16, 16), 7.0), "unknown")] for i in range(2)]
-
-    transmission = _run(tmp_path, [[30.0]], [[30.0]], dark_paths=dark)
-
-    expected = (_RATE * 30 * _TRANSMISSION - 7) / (_RATE * 30 - 7)
-    np.testing.assert_allclose(transmission.values[:, 4:], expected, rtol=1e-6)
-    assert any("2 of 2 dark images have no readable exposure time" in message for message in warnings)
-
-
 def test_background_roi_with_a_dark_frame_does_not_cancel_the_exposure(tmp_path, warnings):
     """A dark rate of 1 count per second and a 60 s dark frame leave 30 counts too few in the 30 s sample."""
     files = {}

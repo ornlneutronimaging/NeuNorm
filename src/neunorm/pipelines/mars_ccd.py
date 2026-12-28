@@ -63,70 +63,25 @@ def _exposure_times(stack: sc.DataArray) -> np.ndarray:
     return np.full(n_images, np.nan)
 
 
-def _combine_family(
-    runs: list[sc.DataArray], family: str, *, match: Sequence[str], atol: float
-) -> tuple[sc.DataArray, np.ndarray]:
-    """Combine the runs of one family, and return their exposure times as ``(run, image)``, NaN where missing.
-
-    Images without a readable time do not stop the combination: the known times of an image are averaged
-    over the runs. If the largest and the smallest differ by more than ``atol``, that is a ``ValueError``.
-    """
-    times = np.array([_exposure_times(run) for run in runs])
-    incomplete = len(runs) > 1 and not np.isfinite(times).all()
-    average = []
-    if incomplete:
-        for image, column in enumerate(times.T):
-            known = column[np.isfinite(column)]
-            if known.size == 0:
-                average.append(np.nan)
-                continue
-            if known.max() - known.min() > atol:
-                raise ValueError(
-                    f"Metadata key 'ExposureTime' of image {image} does not match between the {family} runs: {known}"
-                )
-            average.append(known.mean())
-        logger.warning(
-            "{} of {} {} images have no readable exposure time; the runs are combined by the known ones.",
-            np.count_nonzero(~np.isfinite(times)),
-            times.size,
-            family,
-        )
-    exposure = () if incomplete else ("ExposureTime",)
-    combined = combine_owned_runs(
-        runs,
-        metadata_keys_to_sum=exposure,
-        metadata_check_match=[*exposure, *match],
-        normalize_by_runs=True,
-        metadata_match_atol=atol,
-    )
-    if incomplete:
-        combined.coords["ExposureTime"] = sc.array(dims=["N_image"], values=average)
-        combined.coords.set_aligned("ExposureTime", False)
-    return combined, times
-
-
 def _format_exposure(times: np.ndarray) -> str:
     """Format one exposure time, or the range of several."""
     shortest, longest = times.min(), times.max()
     return f"{shortest:.10g}" if shortest == longest else f"{shortest:.10g} to {longest:.10g}"
 
 
-def _check_exposure_times(sample: np.ndarray, ob: np.ndarray, *, atol: float, has_background_roi: bool) -> None:
+def _check_exposure_times(sample: sc.DataArray, ob: sc.DataArray, *, atol: float, has_background_roi: bool) -> None:
     """Raise if the exposure times of sample and open beam differ, or warn if a background region is given.
 
-    Both are ``(run, image)``. Every known time of the sample, averaged over its runs, is compared with every
-    one of the open beam. Images without a time are left out and counted in a warning.
+    Every known time of the sample is compared with every known time of the open beam. Images without a
+    time are left out of the comparison and counted in a warning.
     """
-    recorded = {"sample": sample, "open beam": ob}
-    known = {
-        name: np.array([image[np.isfinite(image)].mean() for image in times.T if np.isfinite(image).any()])
-        for name, times in recorded.items()
-    }
+    recorded = {"sample": _exposure_times(sample), "open beam": _exposure_times(ob)}
+    known = {name: times[np.isfinite(times)] for name, times in recorded.items()}
     comparable = all(times.size for times in known.values())
     missing = [
-        f"{np.count_nonzero(~np.isfinite(times))} of {times.size} {name} images"
+        f"{times.size - known[name].size} of {times.size} {name} images"
         for name, times in recorded.items()
-        if not np.isfinite(times).all()
+        if known[name].size < times.size
     ]
     if missing:
         if has_background_roi:
@@ -293,21 +248,42 @@ def run_mars_ccd_pipeline(  # noqa: C901
         # effectively averaged/normalized across runs (not summed) when normalize_by_runs=True.
 
         combine.note(f"combining {len(samples)} sample run(s)")
-        slits = ["MotSlitVB.RBV", "MotSlitVT.RBV", "MotSlitHR.RBV", "MotSlitHL.RBV"]
-        sample, sample_times = _combine_family(
-            samples, "sample", match=["ManufacturerStr", *slits], atol=metadata_match_atol
+        sample = combine_owned_runs(
+            samples,
+            metadata_keys_to_sum=("ExposureTime",),
+            metadata_check_match=[
+                "ExposureTime",
+                "ManufacturerStr",
+                "MotSlitVB.RBV",
+                "MotSlitVT.RBV",
+                "MotSlitHR.RBV",
+                "MotSlitHL.RBV",
+            ],
+            normalize_by_runs=True,
+            metadata_match_atol=metadata_match_atol,
         )
         combine()
         # Release the per-run stacks once combined rather than holding them to the end of the run.
         del samples
 
         combine.note(f"combining {len(ob)} open-beam run(s)")
-        ob, ob_times = _combine_family(ob, "open beam", match=["ManufacturerStr", *slits], atol=metadata_match_atol)
+        ob = combine_owned_runs(
+            ob,
+            metadata_keys_to_sum=("ExposureTime",),
+            metadata_check_match=[
+                "ExposureTime",
+                "ManufacturerStr",
+                "MotSlitVB.RBV",
+                "MotSlitVT.RBV",
+                "MotSlitHR.RBV",
+                "MotSlitHL.RBV",
+            ],
+            normalize_by_runs=True,
+            metadata_match_atol=metadata_match_atol,
+        )
         combine()
 
-        _check_exposure_times(
-            sample_times, ob_times, atol=metadata_match_atol, has_background_roi=background_roi is not None
-        )
+        _check_exposure_times(sample, ob, atol=metadata_match_atol, has_background_roi=background_roi is not None)
 
         # Dark current is optional: only load/combine it when dark paths are provided.
         dark = None
@@ -315,7 +291,16 @@ def run_mars_ccd_pipeline(  # noqa: C901
             load_dark = run_progress.for_stage(STAGE_LOAD_DARK, total=total_across_groups(dark_paths))
             dark_runs = load_runs(dark_paths, roi=roi, progress=load_dark, family="dark", frame_size=frame_size)
             combine.note(f"combining {len(dark_runs)} dark run(s)")
-            dark, _ = _combine_family(dark_runs, "dark", match=["ManufacturerStr"], atol=metadata_match_atol)
+            dark = combine_owned_runs(
+                dark_runs,
+                metadata_keys_to_sum=("ExposureTime",),
+                metadata_check_match=[
+                    "ExposureTime",
+                    "ManufacturerStr",
+                ],
+                normalize_by_runs=True,
+                metadata_match_atol=metadata_match_atol,
+            )
             combine()
             del dark_runs
 
