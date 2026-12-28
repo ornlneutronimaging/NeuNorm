@@ -29,7 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   there stopped the run; 0.6 masked about half of it and shifted the result to 0.63. A sample that lets
   nothing through was marked dead. **Results change**: the `dead` and `hot` masks of both pipelines
   (histogram mode only with `rebin_by_spatial`), and in MARS TPX3 the transmission with
-  `background_roi`. A pixel that is bad in the sample but not in the open beam is not masked.
+  `background_roi`. A pixel that fails only during the sample run is not masked and looks like absorption.
 
 ## [2.6.0] - 2026-10-02
 

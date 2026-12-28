@@ -117,6 +117,10 @@ flowchart TD
 **`background_roi`** divides each image by its mean counts in a sample-free region, and the open beam by
 its own mean there. Both means cover the same pixels: a dead or hot pixel is left out of both.
 
+**A pixel that fails only during the sample run is not masked.** Dead and hot pixels are read from the
+open beam. A pixel that stops counting afterwards looks like absorption in the result, and one that
+becomes too bright looks like a gap in the sample. An open beam taken after the sample shows such a pixel.
+
 **Metadata** (from files):
 - Acquisition time
 - Total event count

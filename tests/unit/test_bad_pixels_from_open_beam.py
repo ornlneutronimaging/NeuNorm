@@ -75,6 +75,19 @@ def test_mars_tpx3_background_roi_beside_a_large_sample(tmp_path, transmission):
     np.testing.assert_allclose(mean, transmission, rtol=0.01)
 
 
+@pytest.mark.parametrize("factor", [0, 10])
+def test_mars_tpx3_bad_pixel_inside_the_background_roi(tmp_path, factor):
+    """A pixel found in the open beam leaves both means, beside a sample over most of the field."""
+    sample, ob = _scene(0.6)
+    for y in range(5):
+        sample[y, 32] *= factor
+        ob[y, 32] *= factor
+    result = _run_mars(tmp_path, sample, ob, background_roi=(30, 0, 40, 10))
+
+    good = ~(_only(_HOT) | _only(_DEAD))[_COVERED]
+    np.testing.assert_allclose(result.values[0][_COVERED][good].mean(), 0.6, rtol=0.01)
+
+
 def test_mars_tpx3_opaque_sample_is_not_dead(tmp_path):
     result = _run_mars(tmp_path, *_scene(0.0))
 

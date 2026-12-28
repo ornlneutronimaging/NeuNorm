@@ -204,6 +204,10 @@ flowchart TD
 - Full hyperspectral capability with flexible rebinning
 - Most complex pipeline due to event processing
 
+**A pixel that fails only during the sample run is not masked.** Dead and hot pixels are read from the
+open beam. A pixel that stops counting afterwards looks like absorption in the result, and one that
+becomes too bright looks like a gap in the sample. An open beam taken after the sample shows such a pixel.
+
 ---
 
 ### A.3 Event Data Structure
@@ -774,6 +778,9 @@ flowchart TD
 - Input is pre-binned histograms (TIFF), not raw events
 - Rebinning limited to combining adjacent bins
 - Hot pixel detection still required (TPX3 characteristic)
+
+As in event mode, dead and hot pixels are read from the open beam. A pixel that fails only during the
+sample run is not masked and looks like absorption.
 
 ---
 
