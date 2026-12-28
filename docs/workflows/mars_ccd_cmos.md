@@ -143,8 +143,13 @@ transmission = run_mars_ccd_pipeline(
 once rather than after the processing work is done.
 
 **Metadata** (from files or user):
-- Acquisition time per image
+- Acquisition time per image (`ExposureTime`). Sample and open beam must have the same one, see below.
 - Detector gain settings
+
+**Exposure times.** The pipeline divides counts and does not correct for the exposure time. When the
+`ExposureTime` of sample and open beam differ by more than `metadata_match_atol` (default 0), it stops
+with an error that names both times. With `background_roi` the difference cancels, so the run continues
+with a warning. When the files hold no exposure time, nothing can be compared and the run warns.
 
 ---
 
@@ -174,6 +179,9 @@ once rather than after the processing work is done.
 │    • Aggregate OB images across runs                            │
 │    • Aggregate dark images across runs                          │
 │    • Average ExposureTime across runs (normalize_by_runs=True)  │
+│                                                                 │
+│  Compare ExposureTime of sample and OB:                         │
+│    • Different: stop, or warn if background_roi is given        │
 └─────────────────────────────────────────────────────────────────┘
                               ↓
 ┌─────────────────────────────────────────────────────────────────┐

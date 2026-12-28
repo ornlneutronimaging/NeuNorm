@@ -46,6 +46,64 @@ from neunorm.utils.progress import (
 )
 
 
+def _exposure_time_range(stack: sc.DataArray) -> Optional[tuple[float, float]]:
+    """Return the shortest and longest ``ExposureTime`` in the metadata, or None without a usable one."""
+    for name, coord in stack.coords.items():
+        if name.lower() == "exposuretime":  # FITS keywords are upper case
+            try:
+                times = np.asarray(coord.values if coord.ndim else coord.value, dtype=float)
+            except (TypeError, ValueError):
+                return None
+            return (float(times.min()), float(times.max())) if np.all(np.isfinite(times)) else None
+    return None
+
+
+def _format_exposure(times: tuple[float, float]) -> str:
+    """Format one exposure time, or the range of several."""
+    shortest, longest = times
+    return f"{shortest:.10g}" if shortest == longest else f"{shortest:.10g} to {longest:.10g}"
+
+
+def _check_exposure_times(sample: sc.DataArray, ob: sc.DataArray, *, atol: float, has_background_roi: bool) -> None:
+    """Raise if the exposure times of sample and open beam differ, or warn if a background region cancels them.
+
+    Every sample image is compared with every open-beam image. Without a numeric ``ExposureTime`` on both
+    sides nothing can be compared, which is a warning.
+    """
+    sample_times, ob_times = _exposure_time_range(sample), _exposure_time_range(ob)
+    if sample_times is None or ob_times is None:
+        if not has_background_roi:
+            missing = " and ".join(
+                name for name, times in (("sample", sample_times), ("open beam", ob_times)) if times is None
+            )
+            logger.warning(
+                "The metadata of the {} hold no exposure time, so sample and open beam cannot be compared. "
+                "If the times differ, every transmission value is wrong by their ratio.",
+                missing,
+            )
+        return
+
+    difference = max(sample_times[1] - ob_times[0], ob_times[1] - sample_times[0])
+    rounding = 1e-9 * max(sample_times[1], ob_times[1])
+    if difference <= atol + rounding:
+        return
+
+    times = f"sample {_format_exposure(sample_times)}, open beam {_format_exposure(ob_times)}"
+    if has_background_roi:
+        logger.warning(
+            "The exposure times differ ({}). background_roi cancels the difference, but a dark frame can match "
+            "only one of the two times.",
+            times,
+        )
+        return
+    raise ValueError(
+        f"The exposure times of sample and open beam differ ({times}), and MARS CCD does not correct for them: "
+        "every transmission value would be wrong by their ratio. Use open-beam images with the exposure time of "
+        "the sample, or pass background_roi to normalize to a sample-free region. If the difference is only "
+        f"jitter of the recorded time, raise metadata_match_atol (now {atol:g})."
+    )
+
+
 def run_mars_ccd_pipeline(  # noqa: C901
     sample_paths: Sequence[Sequence[str | Path]],
     ob_paths: Sequence[Sequence[str | Path]],
@@ -103,11 +161,13 @@ def run_mars_ccd_pipeline(  # noqa: C901
         arbitrary-shape ``MaskROI`` selections; see ``normalize_transmission``) — for flux-proxy
         normalization when proton charge is unavailable. Mutually exclusive with proton-charge
         correction. If ``roi`` is also given the detector is cropped first, so ``background_roi``
-        indices are resolved in the post-crop frame.
+        indices are resolved in the post-crop frame. It also cancels a difference between the exposure
+        times of sample and open beam, which is then a warning instead of an error.
     metadata_match_atol : float, optional
         Absolute tolerance for the metadata match check when combining runs
-        (exposure time and MotSlit aperture readback positions), by default
-        0.0 (exact match). Detector names always require an exact match.
+        (exposure time and MotSlit aperture readback positions) and for the
+        exposure times of sample and open beam, by default 0.0 (exact match).
+        Detector names always require an exact match.
     progress : bool or callable, optional
         Progress reporting for the whole run, off by default (and free when off). ``True`` lets
         NeuNorm draw one :mod:`tqdm` bar per stage; a callable receives a
@@ -129,6 +189,12 @@ def run_mars_ccd_pipeline(  # noqa: C901
     -------
     sc.DataArray
         Final normalized transmission DataArray with metadata and masks
+
+    Raises
+    ------
+    ValueError
+        If the exposure times of sample and open beam differ by more than ``metadata_match_atol`` and no
+        ``background_roi`` is given. No correction by exposure time is applied.
     """
     # Accept an ROI or a bare (x0, y0, x1, y1) tuple for every ROI argument; coerce to bounds
     # tuples up front so cropping and provenance see a consistent form.
@@ -199,6 +265,8 @@ def run_mars_ccd_pipeline(  # noqa: C901
             metadata_match_atol=metadata_match_atol,
         )
         combine()
+
+        _check_exposure_times(sample, ob, atol=metadata_match_atol, has_background_roi=background_roi is not None)
 
         # Dark current is optional: only load/combine it when dark paths are provided.
         dark = None

@@ -124,7 +124,7 @@ Where:
 
 | Detector Type | Dark Correction | Beam Correction | Hot Pixels |
 |---------------|-----------------|-----------------|------------|
-| CCD/CMOS | Optional | Time or p_charge | Not needed |
+| CCD/CMOS | Optional | p_charge (VENUS); none (MARS) | Not needed |
 | TPX1 (histogram) | Not needed | p_charge or shutter | Not needed |
 | TPX3 (event/histogram) | Not needed | p_charge (VENUS); none (MARS) | Required |
 

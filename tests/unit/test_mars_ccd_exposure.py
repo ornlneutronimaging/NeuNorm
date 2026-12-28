@@ -1,0 +1,115 @@
+"""MARS CCD: the exposure times of sample and open beam must agree, because nothing corrects for them."""
+
+import numpy as np
+import pytest
+from astropy.io import fits
+from loguru import logger
+from PIL import Image
+
+from neunorm.pipelines.mars_ccd import run_mars_ccd_pipeline
+
+_RATE = 20.0  # open-beam counts per second
+_TRANSMISSION = 0.5
+_BACKGROUND = (0, 0, 16, 4)
+
+
+def _write(path, counts, exposure):
+    exif = Image.Exif()
+    if exposure is not None:
+        exif[65027] = f"ExposureTime:{exposure:.6f}"
+    exif[65025] = "ManufacturerStr:DW936_BV"
+    for tag, name in ((65052, "MotSlitVB"), (65054, "MotSlitVT"), (65056, "MotSlitHR"), (65058, "MotSlitHL")):
+        exif[tag] = f"{name}.RBV:42.0"
+    Image.fromarray(counts.astype(np.float32)).save(path, exif=exif)
+    return path
+
+
+def _sample_counts(exposure):
+    counts = np.full((16, 16), _RATE * exposure * _TRANSMISSION)
+    counts[:4] = _RATE * exposure  # the background region, free of sample
+    return counts
+
+
+def _run(tmp_path, sample_runs, ob_runs, *, tags=True, **options):
+    """Run the pipeline on one run per list of exposure times, with one image per time."""
+    paths = {}
+    for family, runs in (("sample", sample_runs), ("ob", ob_runs)):
+        paths[family] = []
+        for i, run in enumerate(runs):
+            files = []
+            for j, exposure in enumerate(run):
+                counts = _sample_counts(exposure) if family == "sample" else np.full((16, 16), _RATE * exposure)
+                files.append(_write(tmp_path / f"{family}_{i}_{j}.tiff", counts, exposure if tags else None))
+            paths[family].append(files)
+    return run_mars_ccd_pipeline(paths["sample"], paths["ob"], output_path=tmp_path / "out.hdf5", **options)
+
+
+@pytest.fixture
+def warnings():
+    messages = []
+    sink = logger.add(messages.append, level="WARNING", format="{message}")
+    yield messages
+    logger.remove(sink)
+
+
+def test_different_exposures_stop_the_run_and_name_both_times(tmp_path):
+    """30 s against 60 s would give 0.25 where the transmission is 0.5."""
+    with pytest.raises(ValueError, match="exposure") as error:
+        _run(tmp_path, [[30.0, 30.0]], [[60.0, 60.0]])
+
+    message = str(error.value)
+    assert "sample 30," in message
+    assert "open beam 60" in message
+    assert "background_roi" in message
+    assert "metadata_match_atol" in message
+    assert not (tmp_path / "out.hdf5").exists()
+
+
+def test_one_open_beam_image_of_another_exposure_stops_the_run(tmp_path):
+    with pytest.raises(ValueError, match="open beam 30 to 60"):
+        _run(tmp_path, [[30.0, 30.0]], [[30.0, 60.0]])
+
+
+def test_background_roi_cancels_the_exposure_and_warns(tmp_path, warnings):
+    transmission = _run(tmp_path, [[30.0, 30.0]], [[60.0, 60.0]], background_roi=_BACKGROUND)
+
+    np.testing.assert_allclose(transmission.values[:, 4:], _TRANSMISSION, rtol=1e-6)
+    assert any("sample 30," in message and "open beam 60" in message for message in warnings)
+
+
+def test_the_tolerance_between_runs_applies_to_the_open_beam(tmp_path):
+    with pytest.raises(ValueError, match="exposure"):
+        _run(tmp_path, [[30.0]], [[30.05]], metadata_match_atol=0.01)
+
+    transmission = _run(tmp_path, [[30.0]], [[30.05]], metadata_match_atol=0.1)
+    np.testing.assert_allclose(transmission.values[:, 4:], _TRANSMISSION, rtol=2e-3)
+
+
+def test_exposures_averaged_over_runs_are_compared_up_to_rounding(tmp_path, warnings):
+    """The mean of three times 0.1 is not 0.1 in floating point."""
+    with pytest.raises(ValueError, match="open beam 0.2"):
+        _run(tmp_path, [[0.1]] * 3, [[0.2]])
+
+    transmission = _run(tmp_path, [[0.1]] * 3, [[0.1]])
+    np.testing.assert_allclose(transmission.values[:, 4:], _TRANSMISSION, rtol=1e-6)
+    assert not warnings
+
+
+def test_a_missing_exposure_time_is_reported(tmp_path, warnings):
+    transmission = _run(tmp_path, [[30.0]], [[60.0]], tags=False)
+
+    np.testing.assert_allclose(transmission.values[:, 4:], _TRANSMISSION / 2, rtol=1e-6)
+    assert any("no exposure time" in message for message in warnings)
+
+
+def test_fits_exposure_times_are_compared(tmp_path):
+    """FITS stores its keywords in upper case."""
+    paths = {}
+    for family, exposure in (("sample", 30.0), ("ob", 60.0)):
+        hdu = fits.PrimaryHDU(np.full((16, 16), _RATE * exposure, dtype=np.float32))
+        hdu.header["HIERARCH ExposureTime"] = exposure
+        paths[family] = tmp_path / f"{family}.fits"
+        hdu.writeto(paths[family])
+
+    with pytest.raises(ValueError, match="sample 30, open beam 60"):
+        run_mars_ccd_pipeline([[paths["sample"]]], [[paths["ob"]]], output_path=tmp_path / "out.hdf5")
