@@ -46,46 +46,60 @@ from neunorm.utils.progress import (
 )
 
 
-def _exposure_time_range(stack: sc.DataArray) -> Optional[tuple[float, float]]:
-    """Return the shortest and longest ``ExposureTime`` in the metadata, or None without a usable one."""
+def _exposure_times(stack: sc.DataArray) -> np.ndarray:
+    """Return the ``ExposureTime`` of each image, NaN where it is missing, or an empty array without the key."""
+
+    def as_time(value) -> float:
+        try:
+            return float(value)
+        except (TypeError, ValueError):
+            return np.nan
+
     for name, coord in stack.coords.items():
         if name.lower() == "exposuretime":  # FITS keywords are upper case
-            try:
-                times = np.asarray(coord.values if coord.ndim else coord.value, dtype=float)
-            except (TypeError, ValueError):
-                return None
-            return (float(times.min()), float(times.max())) if np.all(np.isfinite(times)) else None
-    return None
+            return np.array([as_time(value) for value in (coord.values if coord.ndim else [coord.value])])
+    return np.array([])
 
 
-def _format_exposure(times: tuple[float, float]) -> str:
+def _format_exposure(times: np.ndarray) -> str:
     """Format one exposure time, or the range of several."""
-    shortest, longest = times
+    shortest, longest = times.min(), times.max()
     return f"{shortest:.10g}" if shortest == longest else f"{shortest:.10g} to {longest:.10g}"
 
 
 def _check_exposure_times(sample: sc.DataArray, ob: sc.DataArray, *, atol: float, has_background_roi: bool) -> None:
     """Raise if the exposure times of sample and open beam differ, or warn if a background region cancels them.
 
-    Every sample image is compared with every open-beam image. Without a numeric ``ExposureTime`` on both
-    sides nothing can be compared, which is a warning.
+    Every known time of the sample is compared with every known time of the open beam. Images without a
+    time are left out of the comparison and reported in a warning, unless a background region is given.
     """
-    sample_times, ob_times = _exposure_time_range(sample), _exposure_time_range(ob)
-    if sample_times is None or ob_times is None:
+    recorded = {"sample": _exposure_times(sample), "open beam": _exposure_times(ob)}
+    known = {name: times[np.isfinite(times)] for name, times in recorded.items()}
+    unknown = [name for name, times in known.items() if times.size == 0]
+    if unknown:
         if not has_background_roi:
-            missing = " and ".join(
-                name for name, times in (("sample", sample_times), ("open beam", ob_times)) if times is None
-            )
             logger.warning(
                 "The metadata of the {} hold no exposure time, so sample and open beam cannot be compared. "
                 "If the times differ, every transmission value is wrong by their ratio.",
-                missing,
+                " and ".join(unknown),
             )
         return
 
-    difference = max(sample_times[1] - ob_times[0], ob_times[1] - sample_times[0])
-    rounding = 1e-9 * max(sample_times[1], ob_times[1])
+    sample_times, ob_times = known.values()
+    difference = max(sample_times.max() - ob_times.min(), ob_times.max() - sample_times.min())
+    rounding = 1e-9 * max(sample_times.max(), ob_times.max())
     if difference <= atol + rounding:
+        incomplete = [
+            f"{times.size - known[name].size} of {times.size} {name} images"
+            for name, times in recorded.items()
+            if known[name].size < times.size
+        ]
+        if incomplete and not has_background_roi:
+            logger.warning(
+                "The exposure time is missing for {}. The known times agree. If a missing one differs, "
+                "transmission values are wrong.",
+                " and ".join(incomplete),
+            )
         return
 
     times = f"sample {_format_exposure(sample_times)}, open beam {_format_exposure(ob_times)}"

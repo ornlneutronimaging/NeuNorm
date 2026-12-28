@@ -149,7 +149,10 @@ once rather than after the processing work is done.
 **Exposure times.** The pipeline divides counts and does not correct for the exposure time. When the
 `ExposureTime` of sample and open beam differ by more than `metadata_match_atol` (default 0), it stops
 with an error that names both times. With `background_roi` the difference cancels, so the run continues
-with a warning. When the files hold no exposure time, nothing can be compared and the run warns.
+with a warning. An image without a readable time is left out of the comparison: the known times are still
+compared, and the run warns how many are missing. When no image of the sample or of the open beam has a
+time, nothing can be compared and the run warns. That is also the case when one TIFF file of a run lacks
+the tag, because a tag is read only when every file of the run has it.
 
 ---
 

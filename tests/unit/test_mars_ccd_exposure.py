@@ -13,10 +13,10 @@ _TRANSMISSION = 0.5
 _BACKGROUND = (0, 0, 16, 4)
 
 
-def _write(path, counts, exposure):
+def _write(path, counts, recorded):
     exif = Image.Exif()
-    if exposure is not None:
-        exif[65027] = f"ExposureTime:{exposure:.6f}"
+    if recorded is not None:
+        exif[65027] = f"ExposureTime:{recorded}"
     exif[65025] = "ManufacturerStr:DW936_BV"
     for tag, name in ((65052, "MotSlitVB"), (65054, "MotSlitVT"), (65056, "MotSlitHR"), (65058, "MotSlitHL")):
         exif[tag] = f"{name}.RBV:42.0"
@@ -31,15 +31,19 @@ def _sample_counts(exposure):
 
 
 def _run(tmp_path, sample_runs, ob_runs, *, tags=True, **options):
-    """Run the pipeline on one run per list of exposure times, with one image per time."""
+    """Run the pipeline on one run per list of exposure times, with one image per time.
+
+    A text in place of a time is what the file records for an image of 30 s.
+    """
     paths = {}
     for family, runs in (("sample", sample_runs), ("ob", ob_runs)):
         paths[family] = []
         for i, run in enumerate(runs):
             files = []
-            for j, exposure in enumerate(run):
+            for j, recorded in enumerate(run):
+                exposure = 30.0 if isinstance(recorded, str) else recorded
                 counts = _sample_counts(exposure) if family == "sample" else np.full((16, 16), _RATE * exposure)
-                files.append(_write(tmp_path / f"{family}_{i}_{j}.tiff", counts, exposure if tags else None))
+                files.append(_write(tmp_path / f"{family}_{i}_{j}.tiff", counts, recorded if tags else None))
             paths[family].append(files)
     return run_mars_ccd_pipeline(paths["sample"], paths["ob"], output_path=tmp_path / "out.hdf5", **options)
 
@@ -100,6 +104,23 @@ def test_a_missing_exposure_time_is_reported(tmp_path, warnings):
 
     np.testing.assert_allclose(transmission.values[:, 4:], _TRANSMISSION / 2, rtol=1e-6)
     assert any("no exposure time" in message for message in warnings)
+
+
+@pytest.mark.parametrize("missing", ["nan", "", "unknown"])
+def test_a_missing_time_does_not_hide_the_known_ones(tmp_path, missing):
+    with pytest.raises(ValueError, match="sample 30 to 60, open beam 30"):
+        _run(tmp_path, [[30.0, 60.0, missing]], [[30.0]])
+
+
+@pytest.mark.parametrize("missing", ["nan", "", "unknown"])
+@pytest.mark.parametrize("family", ["sample", "open beam"])
+def test_a_missing_time_beside_equal_ones_is_a_warning(tmp_path, warnings, family, missing):
+    runs = {"sample": [[30.0, 30.0]], "open beam": [[30.0, 30.0]]}
+    runs[family] = [[30.0, missing]]
+    transmission = _run(tmp_path, *runs.values())
+
+    np.testing.assert_allclose(transmission.values[:, 4:], _TRANSMISSION, rtol=1e-6)
+    assert [message.strip() for message in warnings if f"1 of 2 {family} images" in message]
 
 
 def test_fits_exposure_times_are_compared(tmp_path):
