@@ -190,11 +190,11 @@ def test_a_missing_image_may_have_an_empty_background(ob_dims, dark_level):
     np.testing.assert_array_equal(result.masks["missing"].values, [False, True])
 
 
-def test_only_the_regions_are_repeated_per_image(monkeypatch):
-    """The open beam is cut to the regions before it is repeated, and the regions keep their place."""
-    repeated = []
+def test_the_open_beam_is_not_repeated_per_image(monkeypatch):
+    """One mean per image is found without a copy of the open beam per image, and the regions keep their place."""
+    joined = []
     concat = sc.concat
-    monkeypatch.setattr(normalizer.sc, "concat", lambda x, dim: repeated.extend(x) or concat(x, dim))
+    monkeypatch.setattr(normalizer.sc, "concat", lambda x, dim: joined.extend(x) or concat(x, dim))
     sample = _counts(np.full((3, 40, 40), 50.0), ["N_image", "y", "x"])
     ob_values = np.full((40, 40), 900.0)
     ob_values[20:24, 30:32] = 100.0
@@ -207,7 +207,8 @@ def test_only_the_regions_are_repeated_per_image(monkeypatch):
 
     result = normalize_transmission(sample, ob, background_roi=[(30, 20, 32, 22), MaskROI(selection=selection)])
 
-    assert {(array.sizes["y"], array.sizes["x"]) for array in repeated} == {(4, 2)}
+    assert joined
+    assert all(term.dims == () for term in joined)
     np.testing.assert_allclose(result.values[:, 0, 0], 100.0 / 900.0)
 
 

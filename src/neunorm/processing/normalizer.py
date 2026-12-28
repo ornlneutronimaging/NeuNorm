@@ -225,7 +225,9 @@ def _pooled_regions_overlap(rois_bounds, ny: int, nx: int) -> bool:
     return bool((coverage > 1).any())
 
 
-def _require_positive_finite_coefficient(coeff: sc.Variable, data: sc.DataArray, name: str, region_arg: str) -> None:
+def _require_positive_finite_coefficient(
+    coeff: sc.Variable, data: sc.DataArray, name: str, region_arg: str, *, hint: str = ""
+) -> None:
     """Raise unless every non-missing pooled-coefficient bin is strictly positive and finite.
 
     Bins flagged by a coeff-aligned mask on ``data`` (a masked spectral bin may hold ``NaN`` by
@@ -243,7 +245,7 @@ def _require_positive_finite_coefficient(coeff: sc.Variable, data: sc.DataArray,
         worst = float(np.min(checked)) if checked.size else float("nan")
         raise ValueError(
             f"{region_arg} {name} pooled mean must be strictly positive and finite "
-            f"(min={worst}); the ROI(s) must contain positive counts in every image"
+            f"(min={worst}); the ROI(s) must contain positive counts in every image{hint}"
         )
 
 
@@ -318,14 +320,12 @@ def _pooled_roi_coefficient(
     return coeff
 
 
-def _background_views(
+def _crop_to_regions(
     sample: sc.DataArray, ob: sc.DataArray, regions: list
 ) -> tuple[sc.DataArray, sc.DataArray, list, tuple[int, int, int, int]]:
-    """Cut both stacks to the bounding box of the regions and mask the same pixels in both.
+    """Cut both stacks to the bounding box of the regions.
 
-    A sample mask that differs per image gives an open-beam view with one image per sample image. Also
-    returns the regions relative to the box, and the box as ``(x0, y0, x1, y1)``. An open-beam mask that
-    differs per image needs sample images to match, else ``ValueError``.
+    Also returns the regions relative to the box, and the box as ``(x0, y0, x1, y1)``.
     """
     for data, name in ((sample, "sample"), (ob, "ob")):
         for region in regions:
@@ -339,15 +339,19 @@ def _background_views(
         else (region[0] - x0, region[1] - y0, region[2] - x0, region[3] - y0)
         for region in regions
     ]
-
     sample, ob = (
-        sc.DataArray(data.data, masks=dict(data.masks.items()))["x", x0:x1]["y", y0:y1] for data in (sample, ob)
+        sc.DataArray(data.data, masks=dict(data.masks.items()))["x", x0:x1]["y", y0:y1].copy(deep=False)
+        for data in (sample, ob)
     )
-    for dim in {dim for mask in sample.masks.values() if is_pixel_mask(mask) for dim in mask.dims} - set(ob.dims):
-        ob = sc.concat([ob] * sample.sizes[dim], dim)
+    return sample, ob, regions, (x0, y0, x1, y1)
 
-    # A mask of whole images stays on its own side when the other side has no such dimension. A mask of
-    # pixels cannot: the other mean would cover other pixels.
+
+def _with_the_same_pixels(sample: sc.DataArray, ob: sc.DataArray) -> tuple[sc.DataArray, sc.DataArray]:
+    """Views of both stacks that mask the same pixels.
+
+    A mask of whole images stays on its own side when the other side has no such dimension. A mask of
+    pixels cannot, because the other mean would cover other pixels: ``ValueError``.
+    """
     own = [
         {
             name: mask
@@ -360,7 +364,64 @@ def _background_views(
     for view, masks in zip(views, own):
         for name, mask in masks.items():
             view.masks[unique_mask_name(view.masks.keys(), name)] = mask
-    return *views, regions, (x0, y0, x1, y1)
+    return views
+
+
+def _region_terms(
+    sample: sc.DataArray, ob: sc.DataArray, dark: Optional[sc.DataArray], regions: list
+) -> tuple[sc.Variable, sc.Variable, Optional[sc.Variable]]:
+    """Both region means over the same pixels and, with a dark frame, their covariance. Nothing is checked."""
+    for dim in sample.dims:
+        if dim not in ob.dims and any(is_pixel_mask(mask) and dim in mask.dims for mask in sample.masks.values()):
+            # Image by image, so that the open beam is never repeated for the whole stack.
+            images = [_region_terms(sample[dim, i], ob, dark, regions) for i in range(sample.sizes[dim])]
+            return tuple(None if term[0] is None else sc.concat(list(term), dim) for term in zip(*images))
+    sample, ob = _with_the_same_pixels(sample, ob)
+    cs, co = _background_roi_means(sample, ob, regions, strict=False)
+    return cs, co, None if dark is None else _roi_dark_mean_covariance(sample, ob, dark, regions)
+
+
+def _background_terms(
+    sample: sc.DataArray,
+    ob: sc.DataArray,
+    regions: list,
+    *,
+    strict: bool,
+    exclude: Optional[sc.Variable] = None,
+    dark: Optional[sc.DataArray] = None,
+) -> tuple[sc.Variable, sc.Variable, Optional[sc.Variable]]:
+    """Background means of sample and open beam over the same good pixels, and their dark covariance.
+
+    ``exclude`` marks further pixels to leave out of both. A mean that differs per image has the image
+    dimension of the sample. With ``strict``, a mean that is not positive and finite is a ``ValueError``.
+    """
+    if exclude is not None:
+        fits = {"x", "y"} <= set(exclude.dims) and all(sample.sizes.get(dim) == n for dim, n in exclude.sizes.items())
+        if exclude.dtype != sc.DType.bool or not fits:
+            raise ValueError(
+                f"background_exclude must be boolean and fit the sample {dict(sample.sizes)}, "
+                f"got {exclude.dtype} with {dict(exclude.sizes)}"
+            )
+    sample, ob, regions, (x0, y0, x1, y1) = _crop_to_regions(sample, ob, regions)
+    if dark is not None:
+        dark = dark["x", x0:x1]["y", y0:y1]
+    hint = ""
+    if exclude is not None:
+        exclude = exclude["x", x0:x1]["y", y0:y1]
+        selected = sc.array(dims=["y", "x"], values=_pooled_union_selection(regions, y1 - y0, x1 - x0))
+        if (exclude & selected).values.any():
+            sample.masks[unique_mask_name(sample.masks.keys(), "excluded")] = exclude
+            hint = ". Pixels that the gamma filter replaced do not count; choose a larger region"
+
+    cs, co, covariance = _region_terms(sample, ob, dark, regions)
+    if strict:
+        flags = [mask for data in (sample, ob) for mask in data.masks.values() if not is_pixel_mask(mask)]
+        for mean, name in ((cs, "sample"), (co, "ob")):
+            flagged = {str(i): mask for i, mask in enumerate(flags) if set(mask.dims) <= set(mean.dims)}
+            _require_positive_finite_coefficient(
+                mean, sc.DataArray(mean, masks=flagged), name, "background_roi", hint=hint
+            )
+    return cs, co, covariance
 
 
 def _background_roi_means(
@@ -468,6 +529,7 @@ def normalize_transmission(  # noqa: C901
     background_roi: Optional[BackgroundROILike] = None,
     background_roi_strict: bool = True,
     *,
+    background_exclude: Optional[sc.Variable] = None,
     progress: ProgressLike = False,
     stage: str = STAGE_NORMALIZE,
 ) -> sc.DataArray:
@@ -517,6 +579,10 @@ def normalize_transmission(  # noqa: C901
         ``ValueError``. ``False`` skips only that guard and lets zeros propagate through the
         division (inf/nan output) — the legacy 1.x semantics, for downstreams reproducing 1.x
         outputs bit for bit. Structural errors (bad ROI bounds, missing dims) always raise.
+    background_exclude : sc.Variable, optional
+        Boolean, True for pixels to leave out of both background means, for example those a filter
+        replaced in the sample. Dims are those of ``sample``, or ``x`` and ``y``. The result carries no
+        mask for them. Without ``background_roi`` it has no effect.
     progress : bool or callable, optional
         Progress reporting, off by default. This function has no item axis, so it reports named
         whole-array steps — the flux correction (background-ROI or proton-charge) and the division —
@@ -572,8 +638,9 @@ def normalize_transmission(  # noqa: C901
                 )
             logger.info("Applying background-ROI flux normalization with ROI(s) {}", roi_list)
             report.note("background-ROI flux normalization")
-            sample_bg, ob_bg, regions, _ = _background_views(sample, ob, roi_list)
-            cs, co = _background_roi_means(sample_bg, ob_bg, regions, strict=background_roi_strict)
+            cs, co, _ = _background_terms(
+                sample, ob, roi_list, strict=background_roi_strict, exclude=background_exclude
+            )
             # scipp refuses to broadcast a variance-bearing scalar across the image (it would introduce
             # correlations), so divide by the variance-free means and re-add their variance contribution
             # below. Handle cs and co INDEPENDENTLY — the two inputs may carry variance on one side only
@@ -709,6 +776,7 @@ def normalize_with_dark(
     background_roi: Optional[BackgroundROILike] = None,
     background_roi_strict: bool = True,
     *,
+    background_exclude: Optional[sc.Variable] = None,
     progress: ProgressLike = False,
     stage: str = STAGE_NORMALIZE,
 ) -> sc.DataArray:
@@ -747,6 +815,8 @@ def normalize_with_dark(
     background_roi_strict : bool, optional
         See ``normalize_transmission``: ``False`` skips the strictly-positive/finite pooled-mean
         guard and lets zeros propagate (legacy 1.x semantics).
+    background_exclude : sc.Variable, optional
+        See ``normalize_transmission``.
     progress : bool or callable, optional
         Progress reporting, off by default. Reports the two dark subtractions, then hands the reporter
         to ``normalize_transmission`` so its steps continue the same count instead of restarting. The
@@ -780,6 +850,7 @@ def normalize_with_dark(
             pc_uncertainty,
             background_roi=background_roi,
             background_roi_strict=background_roi_strict,
+            background_exclude=background_exclude,
             progress=report,
             stage=stage,
         )
@@ -810,8 +881,9 @@ def normalize_with_dark(
         # for proton charge, or k = co/cs (ratio of dark-corrected ROI means) for background_roi. Use
         # the coefficient values only (variance-free) — this is a variance correction, first-order in k.
         if background_roi is not None:
-            sample_bg, ob_bg, regions, (x0, y0, x1, y1) = _background_views(sample_dc, ob_dc, roi_list)
-            cs, co = _background_roi_means(sample_bg, ob_bg, regions, strict=background_roi_strict)
+            cs, co, cov_cs_co = _background_terms(
+                sample_dc, ob_dc, roi_list, strict=background_roi_strict, exclude=background_exclude, dark=dark
+            )
             cs_v, co_v = sc.values(cs), sc.values(co)
             k_squared = (co_v / cs_v) ** 2
         else:
@@ -827,8 +899,6 @@ def normalize_with_dark(
         # documented; for a clean background ROI the dark-mean covariance is the only remaining term.)
         if background_roi is not None:
             # Cov(cs, co) covers the same good pixels as cs and co.
-            dark_bg = dark["x", x0:x1]["y", y0:y1]
-            cov_cs_co = _roi_dark_mean_covariance(sample_bg, ob_bg, dark_bg, regions)
             t_v = sc.values(transmission)
             over_count = over_count + 2.0 * t_v * t_v * cov_cs_co / (cs_v * co_v)
 

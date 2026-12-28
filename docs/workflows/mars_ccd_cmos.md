@@ -143,10 +143,12 @@ transmission = run_mars_ccd_pipeline(
 once rather than after the processing work is done.
 
 **Bad pixels in `background_roi`.** The mean of the sample and the mean of the open beam cover the same
-pixels: a pixel masked on either side is left out of both. The CCD pipelines mask dead pixels only. A
-pixel that reads too bright in every frame is not masked: the gamma filter replaces it in the sample but
-not in the open beam, so inside `background_roi` it still raises every transmission value. Place the
-region where the detector has no such pixel.
+pixels: a pixel masked on either side is left out of both. A pixel that the gamma filter replaced in an
+image is left out of both means for that image as well, whether it is too bright in every frame or was hit
+by a gamma once. It gets no mask in the output. When the filter replaced every good pixel of the region in
+an image, the run stops; choose a larger region. The filter also replaces about 0.1 to 0.3% of good pixels.
+From 5 counts per pixel on, leaving them out shifts the scale of an image by less than 0.05% on average.
+With `gamma_filter=False` a bright pixel stays in both means, where it cancels.
 
 **Metadata** (from files or user):
 - Acquisition time per image

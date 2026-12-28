@@ -140,7 +140,7 @@ flowchart TD
 
 **Bad pixels in `background_roi`** are handled as in
 [MARS CCD/CMOS](mars_ccd_cmos.md): a pixel masked in the sample is left out of the open-beam mean too, and
-a pixel that is too bright in every frame is not masked.
+a pixel that the gamma filter replaced in an image is left out of both means for that image.
 
 **Metadata** (from files or DAQ):
 - Acquisition time per image

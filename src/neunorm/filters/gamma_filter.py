@@ -47,9 +47,10 @@ def apply_gamma_filter(
     kernel_size: int = 3,
     preserve_variance: bool = True,
     *,
+    return_replaced: bool = False,
     progress: ProgressLike = False,
     stage: str = STAGE_GAMMA_FILTER,
-) -> sc.DataArray:
+) -> sc.DataArray | tuple[sc.DataArray, sc.Variable]:
     """Remove gamma contamination by replacing outliers with local median.
 
     Formula::
@@ -77,6 +78,8 @@ def apply_gamma_filter(
     preserve_variance : bool
         If True, keep the original variance for all pixels.
         If False, update the variance of outliers to the local median variance.
+    return_replaced : bool, optional
+        Also return which pixels were replaced, off by default.
     progress : bool or callable, optional
         Progress reporting, off by default. ``True`` draws a :mod:`tqdm` bar; a callable receives a
         :class:`~neunorm.utils.progress.ProgressEvent`. There is no item axis — the filter is a
@@ -92,6 +95,8 @@ def apply_gamma_filter(
     -------
     sc.DataArray
         Gamma-filtered data with propagated variance if requested.
+    sc.Variable
+        Only with ``return_replaced``: boolean, with the dims of ``data``, True where a pixel was replaced.
 
     Notes
     -----
@@ -199,4 +204,6 @@ def apply_gamma_filter(
         out = data.copy(deep=False)
         out.data = filtered
 
+        if return_replaced:
+            return out, sc.array(dims=data.dims, values=outlier_mask)
         return out

@@ -104,7 +104,8 @@ def run_venus_ccd_pipeline(  # noqa: C901
         number may differ, and the runs of one family must have the same number of frames of that size.
         A mismatch raises ``ValueError`` while the mismatched family loads, before any later family is read.
     gamma_filter : bool
-        Whether to apply gamma filtering to the sample data (default: True)
+        Whether to apply gamma filtering to the sample data (default: True). With ``background_roi``, a
+        pixel that the filter replaced in an image is left out of both background means of that image.
     air_roi : ROI, MaskROI, or tuple, optional
         Region of interest for air correction — an ``ROI``, a bare ``(x0, y0, x1, y1)`` tuple, or an
         arbitrary-shape ``MaskROI`` selection. If None, air correction is not applied.
@@ -218,10 +219,13 @@ def run_venus_ccd_pipeline(  # noqa: C901
 
         # Gamma filtering (optional). The step count comes from the filter's own constant: a
         # handed-down reporter keeps the total its caller bound, so a literal here could drift.
+        replaced = None
         if gamma_filter:
-            sample = apply_gamma_filter(
-                sample, progress=run_progress.for_stage(STAGE_GAMMA_FILTER, total=GAMMA_FILTER_STEPS)
-            )
+            filter_progress = run_progress.for_stage(STAGE_GAMMA_FILTER, total=GAMMA_FILTER_STEPS)
+            if background_roi is None:
+                sample = apply_gamma_filter(sample, progress=filter_progress)
+            else:
+                sample, replaced = apply_gamma_filter(sample, return_replaced=True, progress=filter_progress)
 
         # Dark correction (optional) + normalization. The proton-charge coords are cast to float32
         # so the division does not silently re-promote the float32 image data to float64 (the coord
@@ -238,6 +242,7 @@ def run_venus_ccd_pipeline(  # noqa: C901
                     ob,
                     dark,
                     background_roi=background_roi,
+                    background_exclude=replaced,
                     progress=run_progress.for_stage(
                         STAGE_NORMALIZE, total=normalize_with_dark_step_count(background_roi)
                     ),
@@ -247,6 +252,7 @@ def run_venus_ccd_pipeline(  # noqa: C901
                     sample,
                     ob,
                     background_roi=background_roi,
+                    background_exclude=replaced,
                     progress=run_progress.for_stage(STAGE_NORMALIZE, total=normalize_step_count(background_roi)),
                 )
             # IntegratedPCharge was neither used nor aggregated in this mode (pc_keys=()), so the
