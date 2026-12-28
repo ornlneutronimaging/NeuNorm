@@ -205,8 +205,8 @@ flowchart TD
 - Most complex pipeline due to event processing
 
 **A pixel that fails only during the sample run is not masked.** Dead and hot pixels are read from the
-open beam. A pixel that stops counting afterwards looks like absorption in the result, and one that
-becomes too bright looks like a gap in the sample. An open beam taken after the sample shows such a pixel.
+open beam. A pixel that loses counts only in the sample run looks like absorption, and one that gains
+counts only there looks too transparent. An open beam taken after the sample shows such a pixel.
 
 ---
 
@@ -780,7 +780,7 @@ flowchart TD
 - Hot pixel detection still required (TPX3 characteristic)
 
 As in event mode, dead and hot pixels are read from the open beam. A pixel that fails only during the
-sample run is not masked and looks like absorption.
+sample run is not masked: it looks like absorption if it loses counts, and too transparent if it gains them.
 
 ---
 

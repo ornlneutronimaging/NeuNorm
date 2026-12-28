@@ -118,8 +118,8 @@ flowchart TD
 its own mean there. Both means cover the same pixels: a dead or hot pixel is left out of both.
 
 **A pixel that fails only during the sample run is not masked.** Dead and hot pixels are read from the
-open beam. A pixel that stops counting afterwards looks like absorption in the result, and one that
-becomes too bright looks like a gap in the sample. An open beam taken after the sample shows such a pixel.
+open beam. A pixel that loses counts only in the sample run looks like absorption, and one that gains
+counts only there looks too transparent. An open beam taken after the sample shows such a pixel.
 
 **Metadata** (from files):
 - Acquisition time
