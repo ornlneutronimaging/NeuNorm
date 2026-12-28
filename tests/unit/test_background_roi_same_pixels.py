@@ -6,9 +6,11 @@ import pytest
 import scipp as sc
 from PIL import Image
 
+from neunorm.data_models.roi import MaskROI
 from neunorm.pipelines.mars_ccd import run_mars_ccd_pipeline
 from neunorm.pipelines.mars_tpx3 import run_mars_tpx3_pipeline
 from neunorm.pipelines.venus_ccd import run_venus_ccd_pipeline
+from neunorm.processing import normalizer
 from neunorm.processing.normalizer import normalize_transmission, normalize_with_dark
 
 _SIZE = 24
@@ -152,3 +154,57 @@ def test_a_mask_per_image_selects_the_open_beam_pixels_per_image(dark_level):
     np.testing.assert_allclose(result.values[:, 5, 5], [1.0, 3.0])
     assert result.dims == sample.dims
     assert np.all(result.variances > 0)
+
+
+def _two_images(ob_dims, *, second_is_missing):
+    """Two images of 50 counts; the background region of the second has no good pixel."""
+    sample = _counts(np.full((2, 6, 6), 50.0), ["N_image", "y", "x"])
+    ob = _counts(np.full((2, 6, 6) if "N_image" in ob_dims else (6, 6), 100.0), ob_dims)
+    empty = np.zeros((2, 6, 6), dtype=bool)
+    empty[1, :3, :3] = True
+    sample.masks["bad"] = sc.array(dims=["N_image", "y", "x"], values=empty)
+    if second_is_missing:
+        sample.masks["missing"] = sc.array(dims=["N_image"], values=[False, True])
+    return sample, ob
+
+
+@pytest.mark.parametrize("dark_level", [None, 5.0])
+@pytest.mark.parametrize("ob_dims", [["y", "x"], ["N_image", "y", "x"]], ids=["one-open-beam", "open-beam-per-image"])
+def test_a_missing_image_may_have_an_empty_background(ob_dims, dark_level):
+    """An empty region is refused in a valid image and ignored in a missing one."""
+
+    def run(second_is_missing):
+        sample, ob = _two_images(ob_dims, second_is_missing=second_is_missing)
+        if dark_level is None:
+            return normalize_transmission(sample, ob, background_roi=(1, 1, 3, 3))
+        dark = _counts(np.full((6, 6), dark_level), ["y", "x"])
+        return normalize_with_dark(sample, ob, dark, background_roi=(1, 1, 3, 3))
+
+    with pytest.raises(ValueError, match="must be strictly positive"):
+        run(second_is_missing=False)
+
+    result = run(second_is_missing=True)
+    np.testing.assert_allclose(result.values[0], 1.0)
+    assert np.all(result.variances[0] > 0)
+    np.testing.assert_array_equal(result.masks["missing"].values, [False, True])
+
+
+def test_only_the_regions_are_repeated_per_image(monkeypatch):
+    """The open beam is cut to the regions before it is repeated, and the regions keep their place."""
+    repeated = []
+    concat = sc.concat
+    monkeypatch.setattr(normalizer.sc, "concat", lambda x, dim: repeated.extend(x) or concat(x, dim))
+    sample = _counts(np.full((3, 40, 40), 50.0), ["N_image", "y", "x"])
+    ob_values = np.full((40, 40), 900.0)
+    ob_values[20:24, 30:32] = 100.0
+    ob = _counts(ob_values, ["y", "x"])
+    bad = np.zeros((3, 40, 40), dtype=bool)
+    bad[1, 20, 30] = True
+    sample.masks["bad"] = sc.array(dims=["N_image", "y", "x"], values=bad)
+    selection = np.zeros((40, 40), dtype=bool)
+    selection[22:24, 30:32] = True
+
+    result = normalize_transmission(sample, ob, background_roi=[(30, 20, 32, 22), MaskROI(selection=selection)])
+
+    assert {(array.sizes["y"], array.sizes["x"]) for array in repeated} == {(4, 2)}
+    np.testing.assert_allclose(result.values[:, 0, 0], 100.0 / 900.0)
