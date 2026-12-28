@@ -60,3 +60,48 @@ def combined_mask(
     for mask in selected:
         combined |= sc.broadcast(mask, sizes=sizes).values
     return combined
+
+
+def symmetrize_masks(sample: sc.DataArray, ob: sc.DataArray) -> tuple[sc.DataArray, sc.DataArray]:
+    """Give sample and open beam the same masks, so that their region means cover the same pixels.
+
+    A region mean divides by its own count of unmasked pixels, so a pixel masked on one side only
+    biases the ratio of two means.
+
+    Parameters
+    ----------
+    sample : sc.DataArray
+        Sample counts.
+    ob : sc.DataArray
+        Open-beam counts, with the same dims as ``sample``.
+
+    Returns
+    -------
+    tuple[sc.DataArray, sc.DataArray]
+        Shallow copies that share the data buffers and carry the union of both sides' masks. The
+        inputs are not changed.
+
+    Raises
+    ------
+    ValueError
+        If a mask has a dimension that one of the two arrays lacks.
+    """
+    out_sample = sample.copy(deep=False)
+    out_ob = ob.copy(deep=False)
+    for name in set(sample.masks) | set(ob.masks):
+        in_s = sample.masks.get(name)
+        in_o = ob.masks.get(name)
+        if in_s is not None and in_o is not None:
+            if sc.identical(in_s, in_o):
+                continue
+            combined = in_s | in_o
+        else:
+            combined = in_s if in_s is not None else in_o
+        for target, source in ((out_sample, sample), (out_ob, ob)):
+            if not set(combined.dims) <= set(source.dims):
+                raise ValueError(
+                    f"cannot symmetrize mask '{name}' with dims {combined.dims} onto an array with "
+                    f"dims {source.dims}: sample and open beam must have the same dims at this point"
+                )
+            target.masks[name] = combined
+    return out_sample, out_ob

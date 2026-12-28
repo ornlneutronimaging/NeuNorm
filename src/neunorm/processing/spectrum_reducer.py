@@ -25,6 +25,7 @@ from neunorm.processing.normalizer import (
     normalize_transmission,
 )
 from neunorm.tof.histogram_rebinner import SPECTRA_TOF_COORD
+from neunorm.utils.masks import symmetrize_masks as _symmetrize_masks
 from neunorm.utils.progress import STAGE_REDUCE_SPECTRUM, ProgressLike, resolve_progress
 
 # The dims a region mean reduces over. Fixed rather than derived: the pooled-coefficient machinery
@@ -261,41 +262,6 @@ def _require_matching_axes(
         )
 
 
-def _symmetrize_masks(sample: sc.DataArray, ob: sc.DataArray) -> tuple[sc.DataArray, sc.DataArray]:
-    """Give sample and open beam the same exclusions, so their region means share a denominator.
-
-    The pipelines attach the dead/hot pixel masks to the sample and leave the open beam unmasked.
-    That is harmless when the division is per pixel — a masked pixel is masked in the result either
-    way — but a region **mean** divides by its own count of unmasked pixels, so an asymmetric mask
-    makes the numerator and the denominator average over different pixel sets. A pixel known to be
-    dead then still contributes to the open beam's mean, inflating it and biasing the transmission
-    low, and the bias does not announce itself.
-
-    Both sides therefore get the union of both sides' masks. Returned as shallow copies: the mask
-    dicts are rewritten, the data and variance buffers are shared, and the caller's arrays are
-    never mutated.
-    """
-    out_sample = sample.copy(deep=False)
-    out_ob = ob.copy(deep=False)
-    for name in set(sample.masks) | set(ob.masks):
-        in_s = sample.masks.get(name)
-        in_o = ob.masks.get(name)
-        if in_s is not None and in_o is not None:
-            if sc.identical(in_s, in_o):
-                continue
-            combined = in_s | in_o
-        else:
-            combined = in_s if in_s is not None else in_o
-        for target, source in ((out_sample, sample), (out_ob, ob)):
-            if not set(combined.dims) <= set(source.dims):
-                raise ValueError(
-                    f"cannot symmetrize mask '{name}' with dims {combined.dims} onto an array with "
-                    f"dims {source.dims}: sample and open beam must have the same dims at this point"
-                )
-            target.masks[name] = combined
-    return out_sample, out_ob
-
-
 def normalize_roi_spectrum(  # noqa: C901
     sample: sc.DataArray,
     ob: sc.DataArray,
@@ -364,7 +330,8 @@ def normalize_roi_spectrum(  # noqa: C901
         an exception.
     symmetrize_masks : bool, optional
         With the default ``True``, both sides are given the union of both sides' masks before the
-        collapse, so the two means average over the same pixels. See :func:`_symmetrize_masks` for
+        collapse, so the two means average over the same pixels. See
+        :func:`~neunorm.utils.masks.symmetrize_masks` for
         why an asymmetric mask biases a region mean when it would not bias a per-pixel division.
     tof_dim : str, optional
         Name of the spectral dim. Default ``"tof"``.

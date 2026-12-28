@@ -114,6 +114,9 @@ flowchart TD
 | Open Beam events | Event files (HDF5) | Yes | Reference events without sample |
 | ROI | (x0, y0, x1, y1) | No | Region of interest to crop |
 
+**`background_roi`** divides each image by its mean counts in a sample-free region, and the open beam by
+its own mean there. Both means cover the same pixels: a dead or hot pixel is left out of both.
+
 **Metadata** (from files):
 - Acquisition time
 - Total event count

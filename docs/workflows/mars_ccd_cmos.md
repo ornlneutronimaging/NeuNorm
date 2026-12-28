@@ -142,6 +142,12 @@ transmission = run_mars_ccd_pipeline(
 `.tif`/`.tiff` for TIFF) and is checked before any input is read, so an unsupported suffix fails at
 once rather than after the processing work is done.
 
+**Bad pixels in `background_roi`.** The mean of the sample and the mean of the open beam cover the same
+pixels: a pixel masked on either side is left out of both. The CCD pipelines mask dead pixels only. A
+pixel that reads too bright in every frame is not masked: the gamma filter replaces it in the sample but
+not in the open beam, so inside `background_roi` it still raises every transmission value. Place the
+region where the detector has no such pixel.
+
 **Metadata** (from files or user):
 - Acquisition time per image
 - Detector gain settings

@@ -138,6 +138,10 @@ flowchart TD
 | ROI | (x0, y0, x1, y1) | No | Region of interest to crop. Each frame is cropped as it is read, before runs are combined, so memory scales with the ROI rather than the detector. |
 | Reference ROI | (x0, y0, x1, y1) | No | ROI for beam stability correction |
 
+**Bad pixels in `background_roi`** are handled as in
+[MARS CCD/CMOS](mars_ccd_cmos.md): a pixel masked in the sample is left out of the open-beam mean too, and
+a pixel that is too bright in every frame is not masked.
+
 **Metadata** (from files or DAQ):
 - Acquisition time per image
 - p_charge (proton charge - beam intensity proxy)

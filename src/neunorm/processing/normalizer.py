@@ -14,7 +14,7 @@ from loguru import logger
 
 from neunorm.data_models.roi import ROI, MaskROI, RegionsLike, as_region_list, as_roi_bounds
 from neunorm.processing.dark_corrector import subtract_dark
-from neunorm.utils.masks import combined_mask
+from neunorm.utils.masks import combined_mask, symmetrize_masks
 from neunorm.utils.progress import STAGE_NORMALIZE, ProgressLike, resolve_progress
 
 # One region (rectangle or MaskROI) or a sequence of regions (pooled). A bare 4-int tuple/list is a
@@ -318,6 +318,26 @@ def _pooled_roi_coefficient(
     return coeff
 
 
+def _with_the_same_pixels(sample: sc.DataArray, ob: sc.DataArray) -> tuple[sc.DataArray, sc.DataArray]:
+    """Views of both stacks that mask the same pixels, for means and covariances over a region.
+
+    A sample mask that differs per image gives an open-beam view with one image per sample image. A mask
+    without a spatial dimension selects no pixels and stays on its own side.
+    """
+    views = []
+    for data in (sample, ob):
+        spatial = {name: mask for name, mask in data.masks.items() if {"x", "y"} & set(mask.dims)}
+        views.append(sc.DataArray(data.data, masks=spatial))
+    per_image = {dim for mask in views[0].masks.values() for dim in mask.dims} - set(ob.dims)
+    for dim in per_image:
+        views[1] = sc.concat([views[1]] * sample.sizes[dim], dim)
+    same_sample, same_ob = symmetrize_masks(*views)
+    for view, data in ((same_sample, sample), (same_ob, ob)):
+        for name in set(data.masks) - set(view.masks):
+            view.masks[name] = data.masks[name]
+    return same_sample, same_ob
+
+
 def _background_roi_means(
     sample: sc.DataArray,
     ob: sc.DataArray,
@@ -458,6 +478,7 @@ def normalize_transmission(  # noqa: C901
         sequence mixing those, which are pooled** (``sum(counts over all regions) / sum(pixels)``).
         When given, each image is normalized by its pooled background mean — a proton-charge proxy
         for when proton charge is unavailable (e.g. MARS): ``T = (S/mean(S[B])) / (O/mean(O[B]))``.
+        Both means cover the same pixels: one masked in ``sample`` or in ``ob`` is left out of both.
         For legacy inclusive extents (a width-``w`` ROI spanning ``w+1`` pixels), use
         ``ROI(..., inclusive=True)``; see ``apply_background_roi`` for the open-beam-less form.
         Mutually exclusive with ``proton_charge_sample`` / ``proton_charge_ob``. Uncertainty is
@@ -526,7 +547,7 @@ def normalize_transmission(  # noqa: C901
                 )
             logger.info("Applying background-ROI flux normalization with ROI(s) {}", roi_list)
             report.note("background-ROI flux normalization")
-            cs, co = _background_roi_means(sample, ob, roi_list, strict=background_roi_strict)
+            cs, co = _background_roi_means(*_with_the_same_pixels(sample, ob), roi_list, strict=background_roi_strict)
             # scipp refuses to broadcast a variance-bearing scalar across the image (it would introduce
             # correlations), so divide by the variance-free means and re-add their variance contribution
             # below. Handle cs and co INDEPENDENTLY — the two inputs may carry variance on one side only
@@ -535,8 +556,13 @@ def normalize_transmission(  # noqa: C901
             co_var = sc.variances(co) if co.variances is not None else None
             cs.variances = None
             co.variances = None
-            sample_corrected = sample / cs
-            ob_corrected = ob / co
+            if set(co.dims) <= set(ob.dims):
+                sample_corrected = sample / cs
+                ob_corrected = ob / co
+            else:
+                # scipp cannot broadcast an open beam that carries variances to one image per mean.
+                sample_corrected = sample / (cs / co)
+                ob_corrected = ob
             report()
         else:
             # Proton-charge correction must be applied to both sample and OB, or to neither: a one-sided
@@ -758,7 +784,8 @@ def normalize_with_dark(
         # for proton charge, or k = co/cs (ratio of dark-corrected ROI means) for background_roi. Use
         # the coefficient values only (variance-free) — this is a variance correction, first-order in k.
         if background_roi is not None:
-            cs, co = _background_roi_means(sample_dc, ob_dc, roi_list, strict=background_roi_strict)
+            sample_bg, ob_bg = _with_the_same_pixels(sample_dc, ob_dc)
+            cs, co = _background_roi_means(sample_bg, ob_bg, roi_list, strict=background_roi_strict)
             cs_v, co_v = sc.values(cs), sc.values(co)
             k_squared = (co_v / cs_v) ** 2
         else:
@@ -773,9 +800,8 @@ def normalize_with_dark(
         # pixel-level correction. (The in-ROI pixel<->mean correlation stays uncorrected, as
         # documented; for a clean background ROI the dark-mean covariance is the only remaining term.)
         if background_roi is not None:
-            # Cov(cs,co) is mask-consistent with cs/co (it counts only the ROI dark pixels left unmasked
-            # in BOTH sample and OB), so a dead/hot pixel masked from one side does not pollute it.
-            cov_cs_co = _roi_dark_mean_covariance(sample_dc, ob_dc, dark, roi_list)
+            # Cov(cs, co) covers the same good pixels as cs and co.
+            cov_cs_co = _roi_dark_mean_covariance(sample_bg, ob_bg, dark, roi_list)
             t_v = sc.values(transmission)
             over_count = over_count + 2.0 * t_v * t_v * cov_cs_co / (cs_v * co_v)
 
