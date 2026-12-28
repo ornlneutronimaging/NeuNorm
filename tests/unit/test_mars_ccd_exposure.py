@@ -164,6 +164,19 @@ def test_known_times_that_differ_between_runs_stop_beside_a_missing_one(tmp_path
         _run(tmp_path, [["unknown"], [30.0], [60.0]], [[30.0]])
 
 
+@pytest.mark.parametrize("times", [[30.0, 29.0, 31.0], [29.0, 30.0, 31.0]], ids=["middle-first", "smallest-first"])
+def test_the_order_of_the_runs_does_not_matter_beside_a_missing_time(tmp_path, times):
+    """29 and 31 differ by more than the tolerance, although both are within it of 30."""
+    with pytest.raises(ValueError, match="does not match between the sample runs"):
+        _run(tmp_path, [*([time] for time in times), ["unknown"]], [[30.0]], metadata_match_atol=1.0)
+
+
+def test_known_times_at_the_tolerance_pass_beside_a_missing_one(tmp_path):
+    transmission = _run(tmp_path, [[30.0], [31.0], ["unknown"]], [[30.0]], metadata_match_atol=1.0)
+
+    np.testing.assert_allclose(transmission.coords["ExposureTime"].values, [30.5])
+
+
 def test_dark_runs_without_a_readable_time_are_combined(tmp_path, warnings):
     dark = [[_write(tmp_path / f"dark_{i}.tiff", np.full((16, 16), 7.0), "unknown")] for i in range(2)]
 

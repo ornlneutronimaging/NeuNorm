@@ -68,8 +68,8 @@ def _combine_family(
 ) -> tuple[sc.DataArray, np.ndarray]:
     """Combine the runs of one family, and return their exposure times as ``(run, image)``, NaN where missing.
 
-    Images without a readable time do not stop the combination: the known times of an image are compared
-    between the runs and averaged. Known times that differ by more than ``atol`` are a ``ValueError``.
+    Images without a readable time do not stop the combination: the known times of an image are averaged
+    over the runs. If the largest and the smallest differ by more than ``atol``, that is a ``ValueError``.
     """
     times = np.array([_exposure_times(run) for run in runs])
     incomplete = len(runs) > 1 and not np.isfinite(times).all()
@@ -77,11 +77,14 @@ def _combine_family(
     if incomplete:
         for image, column in enumerate(times.T):
             known = column[np.isfinite(column)]
-            if known.size and np.abs(known - known[0]).max() > atol:
+            if known.size == 0:
+                average.append(np.nan)
+                continue
+            if known.max() - known.min() > atol:
                 raise ValueError(
                     f"Metadata key 'ExposureTime' of image {image} does not match between the {family} runs: {known}"
                 )
-            average.append(known.mean() if known.size else np.nan)
+            average.append(known.mean())
         logger.warning(
             "{} of {} {} images have no readable exposure time; the runs are combined by the known ones.",
             np.count_nonzero(~np.isfinite(times)),
