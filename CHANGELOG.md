@@ -21,6 +21,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   mask that differs per image when the sample is a single image. Not covered: the CCD pipelines do not mask a pixel
   that is too bright in every frame, and with `gamma_filter=True` it still biases the region.
 
+- **`rebin_by_spatial` sums the same pixels in sample and open beam.** The bad-pixel masks sat on the
+  sample alone, so a hot pixel was left out of the sample's block but counted in the open beam's. For a
+  transmission of 0.5, a 2x2 block with one pixel 1.4, 3 or 30 times too bright gave 0.34, 0.25 or 0.05;
+  VENUS TPX3 histogram mode did not mask it, and event mode did not when the block was large. Both stacks
+  leave out the same pixels, a block is masked only when no good pixel is left, and its uncertainty follows
+  the counts that were summed. **Results change** for `run_venus_tpx3_histogram_pipeline` and
+  `run_venus_tpx3_event_pipeline` with `rebin_by_spatial`, for images, `spectrum_roi` and
+  `moving_window`: blocks with a hot pixel get their right value, event mode returns blocks it used to
+  mask, and a block without a good pixel is NaN under its mask. A block with good and bad pixels
+  has fewer counts. TPX1 finds dead pixels only and does not change. `rebin_spatial` returns the block
+  masks, where it used to drop them.
+
 - **MARS TPX3 and VENUS TPX3 histogram mode find dead and hot pixels in the open beam**, as VENUS TPX3
   event mode does. `run_mars_tpx3_pipeline` always read them from the sample image, and
   `run_venus_tpx3_histogram_pipeline` did after `rebin_by_spatial`. The hot-pixel limit is set by the

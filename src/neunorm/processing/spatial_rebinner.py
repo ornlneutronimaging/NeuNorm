@@ -3,7 +3,36 @@ Module for rebinning spatial dimensions.
 Provides functionality to combine adjacent spatial pixels.
 """
 
+from functools import reduce
+from operator import or_
+
 import scipp as sc
+
+
+def _fold_blocks(data, factors: dict[str, int]):
+    """Split each axis into its blocks and, as ``<dim>_to_sum``, the pixels inside a block."""
+    for dim, factor in factors.items():
+        if dim in data.dims:
+            data = data.fold(dim=dim, dims=[dim, f"{dim}_to_sum"], shape=(-1, factor))
+    return data
+
+
+def _block_masks(data: sc.DataArray, factors: dict[str, int]) -> dict[str, sc.Variable]:
+    """For each spatial mask, the blocks without a good pixel in which it masks at least one."""
+    folded = {name: _fold_blocks(mask, factors) for name, mask in data.masks.items() if set(factors) & set(mask.dims)}
+    if not folded:
+        return {}
+    no_good_pixel = reduce(or_, folded.values())
+    for dim in factors:
+        if f"{dim}_to_sum" in no_good_pixel.dims:
+            no_good_pixel = no_good_pixel.all(f"{dim}_to_sum")
+    masks = {}
+    for name, mask in folded.items():
+        for dim in factors:
+            if f"{dim}_to_sum" in mask.dims:
+                mask = mask.any(f"{dim}_to_sum")
+        masks[name] = no_good_pixel & mask
+    return masks
 
 
 def rebin_spatial(data: sc.DataArray, factor: int | tuple[int, int]) -> sc.DataArray:
@@ -14,6 +43,9 @@ def rebin_spatial(data: sc.DataArray, factor: int | tuple[int, int]) -> sc.DataA
     Propagate variance correctly
     Handle edge cases (non-divisible dimensions)
 
+    A masked pixel is left out of the sum and its variance, and the sum is not scaled up for it. Give two
+    stacks the same masks before their ratio is taken. A block is masked when no good pixel is left.
+
     Parameters
     ----------
     data : sc.DataArray
@@ -21,6 +53,12 @@ def rebin_spatial(data: sc.DataArray, factor: int | tuple[int, int]) -> sc.DataA
     factor : int or tuple[int, int]
         Number of adjacent pixels to combine in x and y directions.
         If a single integer is provided, it is used for both dimensions.
+
+    Returns
+    -------
+    sc.DataArray
+        The summed counts. Each spatial mask marks the blocks without a good pixel to which it contributed;
+        other masks are unchanged.
     """
 
     # Validate data has spatial dimensions
@@ -52,9 +90,10 @@ def rebin_spatial(data: sc.DataArray, factor: int | tuple[int, int]) -> sc.DataA
 
     # Rebin spatial dimensions by summing over the specified factors.
     # Use fold and sum to rebin the spatial dimensions.
-    return (
+    result = (
         data.fold(dim="x", dims=["x", "x_to_sum"], shape=(-1, factor_x))
         .sum("x_to_sum")
         .fold(dim="y", dims=["y", "y_to_sum"], shape=(-1, factor_y))
         .sum("y_to_sum")
     )
+    return result.assign_masks(_block_masks(data, {"x": factor_x, "y": factor_y}))

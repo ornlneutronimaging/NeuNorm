@@ -148,13 +148,12 @@ def _apply_rebinning(
     sample: sc.DataArray,
     ob: sc.DataArray,
     *,
-    profile: TofPipelineProfile,
     rebin_by_spatial,
     rebin_by_tof,
     rebin_reduction,
     run_progress: ProgressReporter,
 ) -> tuple[sc.DataArray, sc.DataArray, object]:
-    """Spatial then TOF rebinning, each optional, with the masks re-detected after a spatial rebin.
+    """Spatial then TOF rebinning, each optional. A spatial rebin gives the open beam the sample's masks.
 
     Also returns the TOF rebin spec as actually resolved — the concrete factor or bin list, with
     ``rebin_by_tof=True`` already turned into the statistics-recommended factor — or ``None`` when no
@@ -162,10 +161,9 @@ def _apply_rebinning(
     came from, and re-deriving it at the call site would mean resolving ``True`` twice.
     """
     if rebin_by_spatial is not None:
+        # With the same masks both sums cover the same pixels, so their number cancels in the ratio.
+        ob = rebin_spatial(ob.assign_masks(dict(sample.masks.items())), rebin_by_spatial)
         sample = rebin_spatial(sample, rebin_by_spatial)
-        ob = rebin_spatial(ob, rebin_by_spatial)
-        # redo mask after rebinning
-        _attach_pixel_masks(sample, ob, profile)
 
     # TOF rebinning (optional): an integer factor, ``True`` for the statistics-based recommended
     # factor, or an explicit ``[[start, stop], ...]`` bin list. ``rebin_reduction`` selects how
@@ -472,9 +470,9 @@ def _apply_moving_window(
     and cancels.
 
     The open beam is filtered with the **sample's** masks. Dead and hot pixels are detected from the
-    open beam but attached to the sample (see :func:`_attach_pixel_masks`), so the open beam carries
-    none of its own — filtering it mask-blind would let a bad detector pixel contaminate ``k**2``
-    open-beam pixels and put that contamination straight into the divisor.
+    open beam but attached to the sample (see :func:`_attach_pixel_masks`), so without a spatial rebin
+    the open beam carries none of its own — filtering it mask-blind would let a bad detector pixel
+    contaminate ``k**2`` open-beam pixels and put that contamination straight into the divisor.
     """
     sizes = config.sizes()
     # Checked here rather than with the other guards: the axis lengths that matter are the ones AT
@@ -668,7 +666,7 @@ def reduce_tof_stacks(
     """Mask, rebin, normalize, label and write — the part every VENUS TOF pipeline shares.
 
     Called with both stacks already loaded, run-combined and cropped to ``roi``. The steps run in this
-    order: dead/hot detection, spatial rebin (re-detecting the masks), TOF rebin, normalization,
+    order: dead/hot detection, spatial rebin (over the good pixels), TOF rebin, normalization,
     air-region correction, wavelength/energy labelling, export.
 
     That order is why an ROI resolved at normalization time is expressed in **post-crop,
@@ -738,7 +736,6 @@ def reduce_tof_stacks(
     sample, ob, resolved_spec = _apply_rebinning(
         sample,
         ob,
-        profile=profile,
         rebin_by_spatial=rebin_by_spatial,
         rebin_by_tof=rebin_by_tof,
         rebin_reduction=rebin_reduction,

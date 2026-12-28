@@ -200,7 +200,6 @@ flowchart TD
 │    • Average proton_charge across runs (sc.mean)                │
 │    • Average duration across runs (sc.mean)                     │
 │    • Dead pixels detected post-combine, not per run             │
-│      (re-detected if spatial rebinning is applied)              │
 │                                                                 │
 │  Note: All runs must have same TOF bin edges                    │
 └─────────────────────────────────────────────────────────────────┘
@@ -240,7 +239,8 @@ flowchart TD
 │    • Reduces TOF dimension by factor N                          │
 │                                                                 │
 │  Option B: Spatial rebinning (NxN pixel binning)                │
-│    • Sum counts from NxN pixel blocks                           │
+│    • Sum counts from NxN pixel blocks, over the good pixels     │
+│    • A block is masked only when no good pixel is left          │
 │    • Reduces (y, x) dimensions by factor N                      │
 │    • Preserves TOF resolution                                   │
 │                                                                 │
@@ -462,7 +462,7 @@ TPX1 histogram data has fixed TOF bins determined at acquisition. Rebinning opti
   generate uniform / geometric frame-index bin lists to pass as `rebin_tof`'s `width`.
 
 **Spatial Rebinning**:
-- Combine NxN pixel blocks
+- Combine NxN pixel blocks, over the same good pixels in sample and open beam
 - Reduces spatial resolution
 - Preserves TOF resolution
 

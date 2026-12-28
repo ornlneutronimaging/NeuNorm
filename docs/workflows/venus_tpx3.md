@@ -280,7 +280,7 @@ TPX3 records individual neutron events with:
 │    • Average histograms across runs (sample, OB separately)     │
 │    • Average p_charge across runs (normalize_by_runs=True)      │
 │    • Average acquisition time (duration) across runs            │
-│    • Bad pixels detected post-combine (redone if rebinned)      │
+│    • Bad pixels detected once, post-combine                     │
 │                                                                 │
 │  Important: Combine AFTER histogramming, not at event level     │
 └─────────────────────────────────────────────────────────────────┘
@@ -349,6 +349,8 @@ TPX3 records individual neutron events with:
 │                                                                 │
 │  Option A: Spatial binning                                      │
 │    • Bin NxN spatial pixels                                     │
+│    • Sample and OB sum the same good pixels of a block          │
+│    • A block is masked only when no good pixel is left          │
 │    • Trade-off: lose spatial resolution                         │
 │                                                                 │
 │  Option B: TOF rebinning                                        │
@@ -812,7 +814,7 @@ sample run is not masked: it looks like absorption if it loses counts, and too t
 │    • Average histograms across runs (sample, OB separately)     │
 │    • Average p_charge across runs (normalize_by_runs=True)      │
 │    • Average acquisition time (duration) across runs            │
-│    • Bad pixels detected post-combine (redone if rebinned)      │
+│    • Bad pixels detected once, post-combine                     │
 └─────────────────────────────────────────────────────────────────┘
                               ↓
 ┌─────────────────────────────────────────────────────────────────┐
@@ -867,6 +869,8 @@ sample run is not masked: it looks like absorption if it loses counts, and too t
 │                                                                 │
 │  Spatial rebinning (if needed):                                 │
 │    • Bin MxM spatial pixels                                     │
+│    • Sample and OB sum the same good pixels of a block          │
+│    • A block is masked only when no good pixel is left          │
 │    • Trade-off: lose spatial resolution                         │
 │                                                                 │
 │  CONSTRAINT: Cannot create arbitrary bin schemes                │
@@ -959,7 +963,7 @@ In histogram mode, rebinning is constrained because events have already been bin
 | Heterogeneous (variable-width) bins | Yes (whole frames) | `rebin_by_tof=[[start, stop], ...]` groups whole frames into variable-width bins |
 | Mean / median reduction | Yes | `rebin_reduction` on the bin-list path (adjacent-bin `rebin_tof` sums only) |
 | Drop frames (gaps) | Yes (avoid for spectral analysis) | Frames covered by no range are dropped silently; one output image per range. The `N+1` edge axis cannot describe the omission exactly (the bin before it is widened) and the images no longer cover adjacent bands — see the TPX1 guide's warning |
-| Spatial NxN binning | Yes | Sum counts over pixel groups |
+| Spatial NxN binning | Yes | Sum counts over the good pixels of each group, the same in sample and OB |
 
 Flexible bin-list rebinning (`rebin_by_tof=[[start, stop], ...]`, half-open frame-index ranges) works
 on the histogrammed stack in **both** event mode (applied after event histogramming) and histogram

@@ -168,3 +168,7 @@ have the per-bin counting-statistics problem this addresses, and `venus_ccd` has
 They make the same trade. `rebin_by_spatial` leaves the array honest about how many independent
 measurements it holds; `moving_window` keeps the original sampling and records the window in the
 file's metadata instead. They compound if both are used.
+
+Both leave bad pixels out in the same way: `rebin_by_spatial` sums the same good pixels in sample and open
+beam, and masks a block only when no good pixel is left. A block with fewer good pixels has fewer counts
+and a larger uncertainty.

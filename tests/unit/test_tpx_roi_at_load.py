@@ -227,9 +227,9 @@ def _crop_after_combine(pipeline: str, sample_runs, ob_runs, *, roi=None, **opti
     _attach_masks(pipeline, sample, ob)
     factor = options.get("rebin_by_spatial")
     if factor is not None:
+        _attach_masks(pipeline, ob, ob)
         sample = rebin_spatial(sample, factor)
         ob = rebin_spatial(ob, factor)
-        _attach_masks(pipeline, sample, ob)
     spec = options.get("rebin_by_tof", False)
     if spec is not False:
         if spec is True:
