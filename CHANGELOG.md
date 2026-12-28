@@ -17,8 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   follows the pixels that are left. **Results change** for `run_mars_ccd_pipeline`,
   `run_mars_tpx3_pipeline` and `run_venus_ccd_pipeline` with `background_roi`, and for
   `normalize_transmission` and `normalize_with_dark` with `background_roi` and a mask, when a masked
-  pixel lies in the region. Without one they do not. `normalize_transmission` refuses an open-beam pixel
-  mask that differs per image when the sample is a single image.
+  pixel lies in the region. Without one they do not. A mask with another dimension, such as one per image,
+  is not shared.
 
 - **`background_roi` leaves out the pixels that the gamma filter replaced** in `run_mars_ccd_pipeline` and
   `run_venus_ccd_pipeline`. The filter replaces a pixel that is too bright in every frame in the sample
@@ -28,8 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `background_roi` and `gamma_filter=True`. On clean data with 5 or more counts per pixel, all values of
   an image shift by less than 0.05% on average, because the filter also replaces a few good pixels. A run
   stops when the filter replaced the whole region in an image. The masks do not change, nor do runs
-  without `background_roi` or with `gamma_filter=False`. In `normalize_with_dark`, a NaN of the dark frame
-  in a pixel left out per image does not switch the shared-dark correction of the uncertainty off.
+  without `background_roi` or with `gamma_filter=False`.
   `apply_gamma_filter` takes `return_replaced=True`, and `normalize_transmission` and
   `normalize_with_dark` take `background_exclude`.
 

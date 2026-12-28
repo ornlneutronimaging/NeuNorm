@@ -232,11 +232,11 @@ def run_mars_ccd_pipeline(  # noqa: C901
         # handed-down reporter keeps the total its caller bound, so a literal here could drift.
         replaced = None
         if gamma_filter:
-            filter_progress = run_progress.for_stage(STAGE_GAMMA_FILTER, total=GAMMA_FILTER_STEPS)
-            if background_roi is None:
-                sample = apply_gamma_filter(sample, progress=filter_progress)
-            else:
-                sample, replaced = apply_gamma_filter(sample, return_replaced=True, progress=filter_progress)
+            sample, replaced = apply_gamma_filter(
+                sample,
+                return_replaced=True,
+                progress=run_progress.for_stage(STAGE_GAMMA_FILTER, total=GAMMA_FILTER_STEPS),
+            )
 
         # Dark correction (optional) + normalization. With a shared dark frame, normalize_with_dark
         # subtracts the dark and normalizes in one step so the dark variance is not double-counted

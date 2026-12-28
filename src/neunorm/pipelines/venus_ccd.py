@@ -221,11 +221,11 @@ def run_venus_ccd_pipeline(  # noqa: C901
         # handed-down reporter keeps the total its caller bound, so a literal here could drift.
         replaced = None
         if gamma_filter:
-            filter_progress = run_progress.for_stage(STAGE_GAMMA_FILTER, total=GAMMA_FILTER_STEPS)
-            if background_roi is None:
-                sample = apply_gamma_filter(sample, progress=filter_progress)
-            else:
-                sample, replaced = apply_gamma_filter(sample, return_replaced=True, progress=filter_progress)
+            sample, replaced = apply_gamma_filter(
+                sample,
+                return_replaced=True,
+                progress=run_progress.for_stage(STAGE_GAMMA_FILTER, total=GAMMA_FILTER_STEPS),
+            )
 
         # Dark correction (optional) + normalization. The proton-charge coords are cast to float32
         # so the division does not silently re-promote the float32 image data to float64 (the coord

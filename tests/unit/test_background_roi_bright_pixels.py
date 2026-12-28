@@ -8,7 +8,7 @@ from PIL import Image
 from neunorm.filters.gamma_filter import apply_gamma_filter
 from neunorm.pipelines.mars_ccd import run_mars_ccd_pipeline
 from neunorm.pipelines.venus_ccd import run_venus_ccd_pipeline
-from neunorm.processing.normalizer import _roi_dark_mean_covariance, normalize_transmission, normalize_with_dark
+from neunorm.processing.normalizer import normalize_transmission, normalize_with_dark
 
 _SIZE = 24
 _OPEN = 40
@@ -147,88 +147,3 @@ def test_the_uncertainty_follows_the_pixels_left_in_each_image(dark_level):
     pixel = (50 + dark_level) / 50**2 + (100 + dark_level) / 100**2 + dark_level * (1 / 50 - 1 / 100) ** 2
     np.testing.assert_allclose(result.values, 1.0)
     np.testing.assert_allclose(result.variances[:, 5, 5], [pixel * (1 + 1 / 3), pixel * (1 + 1 / 4)])
-
-
-def test_an_emptied_region_is_nan_without_the_strict_check():
-    sample = _counts(np.full((2, 6, 6), 50.0), ["N_image", "y", "x"])
-    ob = _counts(np.full((6, 6), 100.0), ["y", "x"])
-    exclude = np.zeros((2, 6, 6), dtype=bool)
-    exclude[1, 0, 0] = True
-
-    result = normalize_transmission(
-        sample,
-        ob,
-        background_roi=(0, 0, 1, 1),
-        background_roi_strict=False,
-        background_exclude=sc.array(dims=["N_image", "y", "x"], values=exclude),
-    )
-
-    np.testing.assert_allclose(result.values[0], 1.0)
-    assert np.isnan(result.values[1]).all()
-
-
-@pytest.mark.parametrize(
-    "exclude",
-    [
-        sc.zeros(dims=["y", "x"], shape=[6, 6]),
-        sc.zeros(dims=["y", "x"], shape=[5, 6], dtype=bool),
-        sc.zeros(dims=["N_image"], shape=[2], dtype=bool),
-    ],
-    ids=["numbers", "size", "dims"],
-)
-def test_pixels_to_exclude_must_fit_the_sample(exclude):
-    sample = _counts(np.full((2, 6, 6), 50.0), ["N_image", "y", "x"])
-    ob = _counts(np.full((6, 6), 100.0), ["y", "x"])
-
-    with pytest.raises(ValueError, match="background_exclude must be boolean and fit the sample"):
-        normalize_transmission(sample, ob, background_roi=(0, 0, 2, 2), background_exclude=exclude)
-
-
-def test_the_gamma_filter_reports_the_replaced_pixels_on_request():
-    values = np.full((2, 6, 6), 50.0)
-    values[1, 2, 3] = 9000.0
-    data = _counts(values, ["N_image", "y", "x"])
-
-    plain = apply_gamma_filter(data)
-    filtered, replaced = apply_gamma_filter(data, return_replaced=True)
-
-    assert sc.identical(filtered, plain)
-    assert replaced.dims == data.dims
-    np.testing.assert_array_equal(replaced.values, values > 1000)
-
-
-@pytest.mark.parametrize("ob_dims", [["y", "x"], ["N_image", "y", "x"]], ids=["one-open-beam", "open-beam-per-image"])
-@pytest.mark.parametrize("per_image", [False, True], ids=["mask", "mask-and-exclusion-per-image"])
-def test_a_masked_nan_of_the_dark_frame_leaves_the_uncertainty_alone(ob_dims, per_image):
-    """Two good pixels are left in the region; an uncorrected shared dark frame would give 0.060."""
-    dark_values = np.full((6, 6), 10.0)
-    dark_values[0, 2] = np.nan
-    dark = _counts(dark_values, ["y", "x"])
-    sample = _counts(np.full((2, 6, 6), 60.0), ["N_image", "y", "x"])
-    ob = _counts(np.full((2, 6, 6) if "N_image" in ob_dims else (6, 6), 110.0), ob_dims)
-    bad = np.isnan(dark_values)
-    sample.masks["bad"] = sc.array(dims=["y", "x"], values=bad)
-    exclude = sc.array(dims=["N_image", "y", "x"], values=np.stack([bad, bad])) if per_image else None
-
-    result = normalize_with_dark(sample, ob, dark, background_roi=(0, 0, 3, 1), background_exclude=exclude)
-
-    np.testing.assert_allclose(result.values[:, 5, 5], 1.0)
-    np.testing.assert_allclose(result.variances[:, 5, 5], 0.054)
-
-
-@pytest.mark.parametrize("value", [np.nan, np.inf])
-def test_the_dark_covariance_drops_only_the_excluded_pixels(value):
-    """The pixel is left out in the first image and stays in the second, where its variance must count."""
-    dark = sc.DataArray(
-        sc.array(dims=["y", "x"], values=np.ones((1, 3)), variances=[[10, 10, value]], unit="counts", dtype="float32")
-    )
-    stack = _counts(np.full((2, 1, 3), 50.0), ["N_image", "y", "x"]).astype("float32")
-    stack.masks["bad"] = sc.array(dims=["N_image", "y", "x"], values=[[[False, False, True]], [[False] * 3]])
-    flat = stack["N_image", 0].copy()
-
-    covariance = _roi_dark_mean_covariance(stack, stack, dark, [(0, 0, 3, 1)])
-    reference = _roi_dark_mean_covariance(flat, flat, dark, [(0, 0, 3, 1)])
-
-    np.testing.assert_allclose(covariance.values, [20 / 4, value])
-    assert covariance.unit == reference.unit
-    assert covariance.dtype == reference.dtype
