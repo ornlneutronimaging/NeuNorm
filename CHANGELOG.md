@@ -29,8 +29,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the counts that were summed. **Results change** for `run_venus_tpx3_histogram_pipeline` and
   `run_venus_tpx3_event_pipeline` with `rebin_by_spatial`, for images, `spectrum_roi` and
   `moving_window`: blocks with a hot pixel get their right value, event mode returns blocks it used to
-  mask, and a block without a good pixel stays masked. Its value is NaN, or with `moving_window` the
-  mean of its good neighbours. A block with good and bad pixels has fewer counts. With
+  mask, and a block without a good pixel stays masked. Its value is NaN. With `moving_window` it is the
+  filtered sample counts around it divided by the filtered open-beam counts. A block with good and bad pixels has fewer counts. With
   `rebin_by_tof=True` as well, the automatic factor is found from the good pixels. TPX1 finds dead pixels
   only and does not change. `rebin_spatial` returns the block masks, where it used to drop them.
 
