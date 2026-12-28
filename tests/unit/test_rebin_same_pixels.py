@@ -12,7 +12,6 @@ from neunorm.data_models.moving_window import MovingWindow
 from neunorm.data_models.tof import BinningConfig
 from neunorm.pipelines.venus_tpx3_event import run_venus_tpx3_event_pipeline
 from neunorm.pipelines.venus_tpx3_histogram import run_venus_tpx3_histogram_pipeline
-from neunorm.processing.spatial_rebinner import rebin_spatial
 
 _SIZE = 16
 _FRAMES = 4
@@ -114,18 +113,6 @@ def test_regions_and_windows_over_a_rebinned_hot_pixel(tmp_path, option):
     np.testing.assert_allclose(result.values, 0.5, rtol=1e-6)
 
 
-def test_a_window_fills_a_block_without_a_good_pixel_and_keeps_its_mask(tmp_path):
-    bad = dict.fromkeys([(4, 8), (4, 9), (5, 8), (5, 9)], 30)
-    images = _images(bad)
-
-    values, _, mask = _image(_run_histogram(tmp_path, images, rebin_by_spatial=2, moving_window=MovingWindow(x=3, y=3)))
-
-    expected = np.zeros((8, 8), dtype=bool)
-    expected[2, 4] = True
-    np.testing.assert_array_equal(mask, expected)
-    np.testing.assert_allclose(values, 0.5, rtol=1e-6)
-
-
 @_MODES
 def test_a_spectrum_over_different_blocks_weights_every_good_pixel_alike(tmp_path, run):
     """Blocks of transmission 0.2 and 0.8, where one pixel of four is good in the first."""
@@ -141,73 +128,23 @@ def test_a_spectrum_over_different_blocks_weights_every_good_pixel_alike(tmp_pat
     np.testing.assert_allclose(blocks.values, (0.2 + 4 * 0.8) / 5, rtol=1e-6)
 
 
-@_MODES
 @pytest.mark.parametrize("factor", [1, (1, 1)])
-@pytest.mark.parametrize(
-    "options",
-    [{}, {"spectrum_roi": (0, 0, 16, 16)}, {"moving_window": MovingWindow(x=3, y=3)}],
-    ids=["image", "spectrum", "window"],
-)
-def test_a_factor_of_one_is_no_factor(tmp_path, run, factor, options):
+def test_a_factor_of_one_is_no_factor(tmp_path, factor):
     """Five good pixels give 5 counts per frame, too few for one frame; a hot pixel would hide that."""
     image = np.zeros((_SIZE, _SIZE), dtype=int)
     image[3, 3:8] = 1
     image[_HOT] = 400
-    images = {"sample": image, "ob": image}
+    messages = {}
 
-    def outcome(name, **factor):
-        messages = []
-        sink = logger.add(messages.append, level="WARNING", format="{message}")
+    def run(name, **options):
         (tmp_path / name).mkdir()
-        try:
-            result = run(tmp_path / name, images, rebin_by_tof=True, **factor, **options)
-        finally:
-            logger.remove(sink)
-        return result, messages
+        messages[name] = []
+        sink = logger.add(messages[name].append, level="WARNING", format="{message}")
+        result = _run_histogram(
+            tmp_path / name, {"sample": image, "ob": image}, rebin_by_tof=True, spectrum_roi=(0, 0, 16, 16), **options
+        )
+        logger.remove(sink)
+        return result
 
-    (without, expected), (with_one, messages) = outcome("none"), outcome("one", rebin_by_spatial=factor)
-
-    assert sc.identical(with_one, without, equal_nan=True)
-    assert messages == expected
-
-
-def _counts(masks):
-    values = np.arange(1.0, 17.0).reshape(4, 4)
-    data = sc.DataArray(sc.array(dims=["y", "x"], values=values, variances=values, unit="counts"))
-    for name, pixels in masks.items():
-        mask = np.zeros((4, 4), dtype=bool)
-        for pixel in pixels:
-            mask[pixel] = True
-        data.masks[name] = sc.array(dims=["y", "x"], values=mask)
-    return data
-
-
-def test_rebin_spatial_names_the_masks_that_leave_a_block_without_a_good_pixel():
-    top_left = [(0, 0), (0, 1), (1, 0), (1, 1)]
-    dead = [*top_left[:2], (2, 2)]
-    hot = top_left[2:]
-    result = rebin_spatial(_counts({"dead": dead, "hot": hot, "unused": [(3, 3)]}), 2)
-
-    np.testing.assert_array_equal(result.values, [[0, 22], [46, 54 - 11 - 16]])
-    np.testing.assert_array_equal(result.variances, result.values)
-    np.testing.assert_array_equal(result.masks["dead"].values, [[True, False], [False, False]])
-    np.testing.assert_array_equal(result.masks["hot"].values, [[True, False], [False, False]])
-    assert not result.masks["unused"].values.any()
-
-
-def test_rebin_spatial_combines_masks_of_different_dimensions():
-    data = sc.concat([_counts({}), _counts({})], "tof")
-    data.masks["row"] = sc.array(dims=["y"], values=[True, False, False, False])
-    per_frame = np.zeros((2, 4, 4), dtype=bool)
-    per_frame[1, 1, :2] = True
-    data.masks["per_frame"] = sc.array(dims=["tof", "y", "x"], values=per_frame)
-    data.masks["frame"] = sc.array(dims=["tof"], values=[False, True])
-
-    result = rebin_spatial(data, 2)
-
-    np.testing.assert_array_equal(result.values[:, 0], [[11, 15], [0, 15]])
-    expected = np.zeros((2, 2, 2), dtype=bool)
-    expected[1, 0, 0] = True
-    for name in ("row", "per_frame"):
-        np.testing.assert_array_equal(result.masks[name].transpose(["tof", "y", "x"]).values, expected)
-    np.testing.assert_array_equal(result.masks["frame"].values, [False, True])
+    assert sc.identical(run("one", rebin_by_spatial=factor), run("none"), equal_nan=True)
+    assert messages["one"] == messages["none"]

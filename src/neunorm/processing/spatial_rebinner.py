@@ -9,51 +9,6 @@ from operator import or_
 import scipp as sc
 
 
-def _fold_blocks(data, factors: dict[str, int]):
-    """Split each axis into its blocks and, as ``<dim>_to_sum``, the pixels inside a block."""
-    for dim, factor in factors.items():
-        if dim in data.dims:
-            data = data.fold(dim=dim, dims=[dim, f"{dim}_to_sum"], shape=(-1, factor))
-    return data
-
-
-def _block_masks(data: sc.DataArray, factors: dict[str, int]) -> dict[str, sc.Variable]:
-    """For each spatial mask, the blocks without a good pixel in which it masks at least one."""
-    folded = {name: _fold_blocks(mask, factors) for name, mask in data.masks.items() if set(factors) & set(mask.dims)}
-    if not folded:
-        return {}
-    no_good_pixel = reduce(or_, folded.values())
-    for dim in factors:
-        if f"{dim}_to_sum" in no_good_pixel.dims:
-            no_good_pixel = no_good_pixel.all(f"{dim}_to_sum")
-    masks = {}
-    for name, mask in folded.items():
-        for dim in factors:
-            if f"{dim}_to_sum" in mask.dims:
-                mask = mask.any(f"{dim}_to_sum")
-        masks[name] = no_good_pixel & mask
-    return masks
-
-
-def spatial_factors(factor: int | tuple[int, int]) -> tuple[int, int]:
-    """Return the ``(x, y)`` rebinning factors that one factor or a pair stands for.
-
-    Raises
-    ------
-    ValueError
-        If ``factor`` is not a positive integer or a tuple of two.
-    """
-    if isinstance(factor, int):
-        factors = (factor, factor)
-    elif isinstance(factor, tuple) and len(factor) == 2 and all(isinstance(f, int) for f in factor):
-        factors = factor
-    else:
-        raise ValueError("Factor must be an integer or a tuple of two integers.")
-    if min(factors) <= 0:
-        raise ValueError("Rebinning factors must be positive integers.")
-    return factors
-
-
 def rebin_spatial(data: sc.DataArray, factor: int | tuple[int, int]) -> sc.DataArray:
     """Bin NxN spatial pixels. Trade-off: lose spatial resolution.
 
@@ -76,15 +31,25 @@ def rebin_spatial(data: sc.DataArray, factor: int | tuple[int, int]) -> sc.DataA
     Returns
     -------
     sc.DataArray
-        The summed counts. Each spatial mask marks the blocks without a good pixel to which it contributed;
-        other masks are unchanged.
+        The summed counts. A mask over ``x`` and ``y`` marks the blocks without a good pixel to which it
+        contributed.
     """
 
     # Validate data has spatial dimensions
     if "x" not in data.dims or "y" not in data.dims:
         raise ValueError("Input data must have spatial dimensions 'x' and 'y'.")
 
-    factor_x, factor_y = spatial_factors(factor)
+    # Validate factor and determine factor_x and factor_y
+    if isinstance(factor, int):
+        factor_x = factor_y = factor
+    elif isinstance(factor, tuple) and len(factor) == 2 and all(isinstance(f, int) for f in factor):
+        factor_x, factor_y = factor
+    else:
+        raise ValueError("Factor must be an integer or a tuple of two integers.")
+
+    if factor_x <= 0 or factor_y <= 0:
+        raise ValueError("Rebinning factors must be positive integers.")
+
     if factor_x == 1 and factor_y == 1:
         return data  # No rebinning needed
 
@@ -105,4 +70,16 @@ def rebin_spatial(data: sc.DataArray, factor: int | tuple[int, int]) -> sc.DataA
         .fold(dim="y", dims=["y", "y_to_sum"], shape=(-1, factor_y))
         .sum("y_to_sum")
     )
-    return result.assign_masks(_block_masks(data, {"x": factor_x, "y": factor_y}))
+    # A mask marks the blocks without a good pixel in which it masks at least one.
+    blocks = {
+        name: mask.fold(dim="x", dims=["x", "x_to_sum"], shape=(-1, factor_x)).fold(
+            dim="y", dims=["y", "y_to_sum"], shape=(-1, factor_y)
+        )
+        for name, mask in data.masks.items()
+        if {"x", "y"} <= set(mask.dims)
+    }
+    if blocks:
+        no_good_pixel = reduce(or_, blocks.values()).all("x_to_sum").all("y_to_sum")
+        for name, mask in blocks.items():
+            result.masks[name] = no_good_pixel & mask.any("x_to_sum").any("y_to_sum")
+    return result

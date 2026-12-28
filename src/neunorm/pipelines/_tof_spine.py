@@ -42,7 +42,7 @@ from neunorm.pipelines._output_path import (
 from neunorm.processing.air_region_corrector import apply_air_region_correction
 from neunorm.processing.moving_window import moving_window, moving_window_step_count
 from neunorm.processing.normalizer import normalize_step_count, normalize_transmission
-from neunorm.processing.spatial_rebinner import rebin_spatial, spatial_factors
+from neunorm.processing.spatial_rebinner import rebin_spatial
 from neunorm.processing.spectrum_reducer import (
     normalize_roi_spectrum,
     normalize_roi_spectrum_step_count,
@@ -720,7 +720,7 @@ def reduce_tof_stacks(
         ``spectrum_roi``.
     """
     # A factor of 1 must not touch the masks: they decide what the automatic TOF grouping counts.
-    if rebin_by_spatial is not None and spatial_factors(rebin_by_spatial) == (1, 1):
+    if rebin_by_spatial in (1, (1, 1)):
         rebin_by_spatial = None
 
     _validate_argument_combinations(
