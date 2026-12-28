@@ -143,10 +143,12 @@ transmission = run_mars_ccd_pipeline(
 once rather than after the processing work is done.
 
 **Bad pixels in `background_roi`.** The mean of the sample and the mean of the open beam cover the same
-pixels: a pixel masked on either side is left out of both. The CCD pipelines mask dead pixels only. A
-pixel that reads too bright in every frame is not masked: the gamma filter replaces it in the sample but
-not in the open beam, so inside `background_roi` it still raises every transmission value. Place the
-region where the detector has no such pixel.
+pixels: a pixel masked on either side is left out of both. A mask that differs per image is not shared: when
+you pass one to `normalize_transmission` or `normalize_with_dark`, it applies to its own side only.
+
+The CCD pipelines mask dead pixels only. A pixel that reads too bright in every frame is not masked: the
+gamma filter replaces it in the sample but not in the open beam, so inside `background_roi` it still raises
+every transmission value. Place the region where the detector has no such pixel.
 
 **Metadata** (from files or user):
 - Acquisition time per image
