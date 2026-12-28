@@ -12,6 +12,7 @@ from neunorm.pipelines.mars_tpx3 import run_mars_tpx3_pipeline
 from neunorm.pipelines.venus_ccd import run_venus_ccd_pipeline
 from neunorm.processing import normalizer
 from neunorm.processing.normalizer import normalize_transmission, normalize_with_dark
+from neunorm.processing.spectrum_reducer import normalize_roi_spectrum
 
 _SIZE = 24
 _OPEN = 40
@@ -208,3 +209,59 @@ def test_only_the_regions_are_repeated_per_image(monkeypatch):
 
     assert {(array.sizes["y"], array.sizes["x"]) for array in repeated} == {(4, 2)}
     np.testing.assert_allclose(result.values[:, 0, 0], 100.0 / 900.0)
+
+
+def test_a_pixel_mask_that_the_sample_cannot_share_is_refused():
+    """Two open-beam images masked differently have no common mean with one sample image."""
+    sample = sc.DataArray(sc.array(dims=["y", "x"], values=[[50.0, 100.0, 200.0]], unit="counts"))
+    ob = sc.DataArray(sc.array(dims=["N_image", "y", "x"], values=[[[100.0, 100.0, 200.0]]] * 2, unit="counts"))
+    ob.masks["bad"] = sc.array(dims=["N_image", "y", "x"], values=[[[False, False, True]], [[False] * 3]])
+
+    with pytest.raises(ValueError, match="cannot symmetrize mask 'bad'"):
+        normalize_transmission(sample, ob, background_roi=(1, 0, 3, 1))
+
+
+@pytest.mark.parametrize("dark_level", [None, 5.0])
+@pytest.mark.parametrize(
+    ("flagged_side", "ob_dims"),
+    [("sample", ["y", "x"]), ("sample", ["N_image", "y", "x"]), ("ob", ["N_image", "y", "x"])],
+    ids=["sample-flag-one-open-beam", "sample-flag-open-beam-per-image", "open-beam-flag"],
+)
+def test_an_image_flag_and_a_pixel_mask_of_one_name_stay_apart(ob_dims, flagged_side, dark_level):
+    """The flag of the second image must not turn into pixels, nor the pixel into a flag."""
+    offset = dark_level or 0.0
+    sample_values = np.full((2, 6, 6), 50.0)
+    ob_values = np.full((2, 6, 6) if "N_image" in ob_dims else (6, 6), 100.0)
+    {"sample": ob_values, "ob": sample_values}[flagged_side][..., 1, 1] = 9000.0
+    sample = _counts(sample_values + offset, ["N_image", "y", "x"])
+    ob = _counts(ob_values + offset, ob_dims)
+    pixel = np.zeros((6, 6), dtype=bool)
+    pixel[1, 1] = True
+    flag, bad = sc.array(dims=["N_image"], values=[False, True]), sc.array(dims=["y", "x"], values=pixel)
+    sample.masks["bad"], ob.masks["bad"] = (flag, bad) if flagged_side == "sample" else (bad, flag)
+
+    if dark_level is None:
+        result = normalize_transmission(sample, ob, background_roi=(1, 1, 3, 3))
+    else:
+        dark = _counts(np.full((6, 6), dark_level), ["y", "x"])
+        result = normalize_with_dark(sample, ob, dark, background_roi=(1, 1, 3, 3))
+
+    np.testing.assert_allclose(result.values[0, 4, 4], 1.0)
+    expected = np.broadcast_to(pixel, (2, 6, 6)).copy()
+    expected[1] = True
+    np.testing.assert_array_equal(result.masks["bad"].transpose(["N_image", "y", "x"]).values, expected)
+
+
+def test_a_spectrum_keeps_a_bin_flag_and_a_pixel_mask_of_one_name_apart():
+    sample = _counts(np.full((2, 6, 6), 50.0), ["tof", "y", "x"])
+    ob = _counts(np.full((2, 6, 6), 100.0), ["tof", "y", "x"])
+    ob.values[:, 1, 1] = 9000.0
+    pixel = np.zeros((6, 6), dtype=bool)
+    pixel[1, 1] = True
+    sample.masks["bad"] = sc.array(dims=["tof"], values=[False, True])
+    ob.masks["bad"] = sc.array(dims=["y", "x"], values=pixel)
+
+    spectrum = normalize_roi_spectrum(sample, ob, (1, 1, 3, 3))
+
+    np.testing.assert_allclose(spectrum.values, 0.5)
+    np.testing.assert_array_equal(spectrum.masks["bad"].values, [False, True])

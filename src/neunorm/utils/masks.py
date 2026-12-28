@@ -62,6 +62,21 @@ def combined_mask(
     return combined
 
 
+def is_pixel_mask(mask: sc.Variable) -> bool:
+    """Whether a mask selects pixels, rather than whole images or bins."""
+    return bool({"x", "y"} & set(mask.dims))
+
+
+def unique_mask_name(existing, base: str) -> str:
+    """A mask name not colliding with ``existing`` (a same-named user mask must never be replaced)."""
+    name = base
+    i = 1
+    while name in existing:
+        name = f"{base}_{i}"
+        i += 1
+    return name
+
+
 def symmetrize_masks(sample: sc.DataArray, ob: sc.DataArray) -> tuple[sc.DataArray, sc.DataArray]:
     """Give sample and open beam the same masks, so that their region means cover the same pixels.
 
@@ -79,7 +94,8 @@ def symmetrize_masks(sample: sc.DataArray, ob: sc.DataArray) -> tuple[sc.DataArr
     -------
     tuple[sc.DataArray, sc.DataArray]
         Shallow copies that share the data buffers and carry the union of both sides' masks. The
-        inputs are not changed.
+        inputs are not changed. Where one side masks pixels and the other whole images under one name,
+        the pixel mask is renamed to ``<name>_pixels``.
 
     Raises
     ------
@@ -88,20 +104,24 @@ def symmetrize_masks(sample: sc.DataArray, ob: sc.DataArray) -> tuple[sc.DataArr
     """
     out_sample = sample.copy(deep=False)
     out_ob = ob.copy(deep=False)
-    for name in set(sample.masks) | set(ob.masks):
-        in_s = sample.masks.get(name)
-        in_o = ob.masks.get(name)
-        if in_s is not None and in_o is not None:
-            if sc.identical(in_s, in_o):
-                continue
-            combined = in_s | in_o
-        else:
-            combined = in_s if in_s is not None else in_o
-        for target, source in ((out_sample, sample), (out_ob, ob)):
-            if not set(combined.dims) <= set(source.dims):
-                raise ValueError(
-                    f"cannot symmetrize mask '{name}' with dims {combined.dims} onto an array with "
-                    f"dims {source.dims}: sample and open beam must have the same dims at this point"
-                )
-            target.masks[name] = combined
+    names = dict.fromkeys([*sample.masks, *ob.masks])
+    taken = set(names)
+    for name in names:
+        found = [data.masks[name] for data in (sample, ob) if name in data.masks]
+        pixels = [mask for mask in found if is_pixel_mask(mask)]
+        flags = [mask for mask in found if not is_pixel_mask(mask)]
+        shared = {name: flags or pixels}
+        if flags and pixels:
+            pixel_name = unique_mask_name(taken, f"{name}_pixels")
+            taken.add(pixel_name)
+            shared[pixel_name] = pixels
+        for shared_name, masks in shared.items():
+            combined = masks[0] if len(masks) == 1 or sc.identical(*masks) else masks[0] | masks[1]
+            for target, source in ((out_sample, sample), (out_ob, ob)):
+                if not set(combined.dims) <= set(source.dims):
+                    raise ValueError(
+                        f"cannot symmetrize mask '{name}' with dims {combined.dims} onto an array with "
+                        f"dims {source.dims}: sample and open beam must have the same dims at this point"
+                    )
+                target.masks[shared_name] = combined
     return out_sample, out_ob

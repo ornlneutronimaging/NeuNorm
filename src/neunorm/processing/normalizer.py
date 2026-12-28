@@ -14,7 +14,7 @@ from loguru import logger
 
 from neunorm.data_models.roi import ROI, MaskROI, RegionsLike, as_region_list, as_roi_bounds
 from neunorm.processing.dark_corrector import subtract_dark
-from neunorm.utils.masks import combined_mask, symmetrize_masks
+from neunorm.utils.masks import combined_mask, is_pixel_mask, symmetrize_masks, unique_mask_name
 from neunorm.utils.progress import STAGE_NORMALIZE, ProgressLike, resolve_progress
 
 # One region (rectangle or MaskROI) or a sequence of regions (pooled). A bare 4-int tuple/list is a
@@ -146,16 +146,6 @@ def _masked_ones_count(region: sc.DataArray) -> sc.Variable:
     return sc.sum(counter, dim=["x", "y"]).data
 
 
-def _unique_mask_name(existing, base: str = "_region_sel") -> str:
-    """A mask name not colliding with ``existing`` (a same-named user mask must never be replaced)."""
-    name = base
-    i = 1
-    while name in existing:
-        name = f"{base}_{i}"
-        i += 1
-    return name
-
-
 def _require_region_fits(data: sc.DataArray, region, name: str, region_arg: str) -> None:
     """Raise ``ValueError`` if a region is malformed or does not fit the ``x`` and ``y`` axes of ``data``."""
     if "x" not in data.dims or "y" not in data.dims:
@@ -190,7 +180,8 @@ def _mask_region_view(
     _require_region_fits(data, region, name, region_arg)
     x0, y0, x1, y1 = region.bounding_box()
     work = data["x", x0:x1]["y", y0:y1].copy(deep=False)
-    work.masks[_unique_mask_name(work.masks.keys())] = sc.array(dims=["y", "x"], values=~region.selection[y0:y1, x0:x1])
+    outside = sc.array(dims=["y", "x"], values=~region.selection[y0:y1, x0:x1])
+    work.masks[unique_mask_name(work.masks.keys(), "_region_sel")] = outside
     return work
 
 
@@ -333,7 +324,8 @@ def _background_views(
     """Cut both stacks to the bounding box of the regions and mask the same pixels in both.
 
     A sample mask that differs per image gives an open-beam view with one image per sample image. Also
-    returns the regions relative to the box, and the box as ``(x0, y0, x1, y1)``.
+    returns the regions relative to the box, and the box as ``(x0, y0, x1, y1)``. An open-beam mask that
+    differs per image needs sample images to match, else ``ValueError``.
     """
     for data, name in ((sample, "sample"), (ob, "ob")):
         for region in regions:
@@ -351,19 +343,23 @@ def _background_views(
     sample, ob = (
         sc.DataArray(data.data, masks=dict(data.masks.items()))["x", x0:x1]["y", y0:y1] for data in (sample, ob)
     )
-    spatial = [mask for mask in sample.masks.values() if {"x", "y"} & set(mask.dims)]
-    for dim in {dim for mask in spatial for dim in mask.dims} - set(ob.dims):
+    for dim in {dim for mask in sample.masks.values() if is_pixel_mask(mask) for dim in mask.dims} - set(ob.dims):
         ob = sc.concat([ob] * sample.sizes[dim], dim)
 
-    # A mask of whole images stays on its own side when the other side has no such dimension.
+    # A mask of whole images stays on its own side when the other side has no such dimension. A mask of
+    # pixels cannot: the other mean would cover other pixels.
     own = [
-        {name: mask for name, mask in data.masks.items() if not set(mask.dims) <= set(other.dims)}
+        {
+            name: mask
+            for name, mask in data.masks.items()
+            if not is_pixel_mask(mask) and not set(mask.dims) <= set(other.dims)
+        }
         for data, other in ((sample, ob), (ob, sample))
     ]
     views = symmetrize_masks(sample.drop_masks(list(own[0])), ob.drop_masks(list(own[1])))
     for view, masks in zip(views, own):
         for name, mask in masks.items():
-            view.masks[name] = mask | view.masks[name] if name in view.masks else mask
+            view.masks[unique_mask_name(view.masks.keys(), name)] = mask
     return *views, regions, (x0, y0, x1, y1)
 
 
