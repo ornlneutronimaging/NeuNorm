@@ -32,13 +32,10 @@ from neunorm.utils.progress import (
     total_across_groups,
 )
 
-#: TPX3 histogram mode detects hot pixels as well as dead ones. Note it re-detects both from the
-#: SAMPLE after a spatial rebin, where its own pre-rebin detection — and both other TOF pipelines —
-#: read the open beam. Recorded rather than corrected: changing it changes this pipeline's masks.
+#: TPX3 histogram mode detects hot pixels as well as dead ones.
 _TPX3_HISTOGRAM_PROFILE = TofPipelineProfile(
     label="VENUS TPX3 histogram",
     detect_hot=True,
-    remask_after_spatial_rebin_from="sample",
     hdf5_hot_pixel_mask="hot_pixels",
     tiff_detector_model=None,
 )

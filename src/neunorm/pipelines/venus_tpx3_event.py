@@ -34,12 +34,11 @@ from neunorm.utils.progress import (
     total_across_groups,
 )
 
-#: Event mode detects hot pixels, re-detects from the open beam after a spatial rebin, and hard-codes
-#: its TIFF detector model rather than reading a ``detector`` coordinate.
+#: Event mode detects hot pixels, and hard-codes its TIFF detector model rather than reading a
+#: ``detector`` coordinate.
 _TPX3_EVENT_PROFILE = TofPipelineProfile(
     label="VENUS TPX3 event",
     detect_hot=True,
-    remask_after_spatial_rebin_from="ob",
     hdf5_hot_pixel_mask="hot_pixels",
     tiff_detector_model="TPX3",
 )

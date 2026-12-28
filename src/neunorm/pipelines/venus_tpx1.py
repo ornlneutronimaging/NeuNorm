@@ -34,12 +34,11 @@ from neunorm.utils.progress import (
     total_across_groups,
 )
 
-#: TPX1 detects no hot pixels, re-detects its masks from the open beam after a spatial rebin, passes
-#: no ``hot_pixel_mask`` to the HDF5 writer, and reads its TIFF detector model from the metadata.
+#: TPX1 detects no hot pixels, passes no ``hot_pixel_mask`` to the HDF5 writer, and reads its TIFF
+#: detector model from the metadata.
 _TPX1_PROFILE = TofPipelineProfile(
     label="VENUS TPX1",
     detect_hot=False,
-    remask_after_spatial_rebin_from="ob",
     hdf5_hot_pixel_mask=None,
     tiff_detector_model=None,
 )

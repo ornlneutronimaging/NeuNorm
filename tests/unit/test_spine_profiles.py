@@ -8,11 +8,9 @@ never reach an HDF5 file: ``tiff_detector_model`` lands only in the scitiff DAQ 
 layout each pipeline writes, and the profile table itself are what this file covers.
 
 Every value pinned here is PRESERVED PRE-EXISTING behaviour of the three pipelines, not a choice the
-refactor made, so the tests are change detectors on purpose. Two of the values look like oversights and
-are kept deliberately: ``venus_tpx3_histogram`` re-detects its masks from the SAMPLE after a spatial
-rebin where its own pre-rebin detection and both sibling pipelines read the open beam, and
-``venus_tpx1`` hands the HDF5 writer no ``hot_pixel_mask`` name. Editing an expected value here changes
-what NeuNorm publishes to users.
+refactor made, so the tests are change detectors on purpose. One of the values looks like an oversight and
+is kept deliberately: ``venus_tpx1`` hands the HDF5 writer no ``hot_pixel_mask`` name. Editing an expected
+value here changes what NeuNorm publishes to users.
 
 One further difference is pinned in passing because the written masks expose it: the two TIFF pipelines
 carry spatial dims ``(y, x)`` (the order ``load_tiff_stack`` produces), while the event pipeline
@@ -199,8 +197,7 @@ def flood_inputs(tmp_path_factory):
 def split_dead_inputs(tmp_path_factory):
     """Dead 2x2 blocks in DIFFERENT places in the sample and the open beam.
 
-    This is what makes the post-spatial-rebin re-detection source observable: the two candidate sources
-    disagree, so the written mask says which stack the pipeline read.
+    The two stacks disagree, so the mask written after a spatial rebin says which one it was detected from.
     """
     root = tmp_path_factory.mktemp("spine_split_dead")
     return _inputs_for(
@@ -297,7 +294,6 @@ def test_tiff_detector_type_falls_back_to_unknown_without_a_detector_coord(flood
             {
                 "label": "VENUS TPX1",
                 "detect_hot": False,
-                "remask_after_spatial_rebin_from": "ob",
                 "hdf5_hot_pixel_mask": None,
                 "tiff_detector_model": None,
             },
@@ -308,7 +304,6 @@ def test_tiff_detector_type_falls_back_to_unknown_without_a_detector_coord(flood
             {
                 "label": "VENUS TPX3 histogram",
                 "detect_hot": True,
-                "remask_after_spatial_rebin_from": "sample",
                 "hdf5_hot_pixel_mask": "hot_pixels",
                 "tiff_detector_model": None,
             },
@@ -319,7 +314,6 @@ def test_tiff_detector_type_falls_back_to_unknown_without_a_detector_coord(flood
             {
                 "label": "VENUS TPX3 event",
                 "detect_hot": True,
-                "remask_after_spatial_rebin_from": "ob",
                 "hdf5_hot_pixel_mask": "hot_pixels",
                 "tiff_detector_model": "TPX3",
             },
@@ -331,10 +325,8 @@ def test_profile_values_are_the_preserved_per_pipeline_behaviour(profile, expect
     """Every field of every profile, as one table. A deliberate change detector.
 
     These are the three pipelines' PRE-EXISTING values, carried across the spine refactor unchanged,
-    not decisions the refactor made. Two are surprising and still correct to keep:
-    ``venus_tpx3_histogram`` re-detects post-spatial-rebin masks from the SAMPLE (the other two read
-    the open beam, as does its own pre-rebin detection), and ``venus_tpx1`` passes the HDF5 writer no
-    ``hot_pixel_mask`` name — a mask literally called ``hot_pixels`` would land at
+    not decisions the refactor made. One is surprising and still correct to keep: ``venus_tpx1``
+    passes the HDF5 writer no ``hot_pixel_mask`` name — a mask literally called ``hot_pixels`` would land at
     ``/masks/hot_pixels`` there and at ``/masks/hot`` in the other two. Changing an expected value here
     changes published output, so it needs a release note rather than a test update.
 
@@ -385,44 +377,23 @@ def test_hdf5_mask_datasets_follow_the_profile(flood_inputs, tmp_path, name, exp
 
 
 # --------------------------------------------------------------------------------------
-# 4. which stack the post-spatial-rebin masks are re-detected from
+# 4. the masks after a spatial rebin come from the open beam
 # --------------------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize(
-    ("name", "expected_dead_superpixels"),
-    [
-        # The ob's dead block is at y 4:6, x 0:2 and the sample's at y 0:2, x 2:4, so a rebin by 2
-        # collapses them to superpixels (2, 0) and (0, 1) respectively.
-        #
-        # (2, 0) appears under BOTH re-detection sources, and not by accident: the pre-rebin mask is
-        # detected from the ob but attached to the SAMPLE, and scipp zeroes masked elements when it
-        # sums, so the sample's superpixel over the ob's dead block sums to zero as well. The
-        # sample's OWN dead block at (0, 1) is therefore the discriminating pixel — present only when
-        # the re-detection reads the sample.
-        ("venus_tpx3_histogram", [(0, 1), (2, 0)]),
-        ("venus_tpx1", [(2, 0)]),
-        ("venus_tpx3_event", [(2, 0)]),
-    ],
-)
-def test_post_spatial_rebin_masks_come_from_the_profiles_source(
-    split_dead_inputs, tmp_path, name, expected_dead_superpixels
-):
-    """After a spatial rebin, ``venus_tpx3_histogram`` re-detects from the SAMPLE and the other two
-    from the open beam.
+@pytest.mark.parametrize("name", list(_PIPELINES))
+def test_post_spatial_rebin_masks_come_from_the_open_beam(split_dead_inputs, tmp_path, name):
+    """A block without counts in the sample alone is absorption, not a dead detector.
 
-    Pre-existing behaviour, preserved, and it disagrees with the histogram pipeline's own pre-rebin
-    detection, which reads the open beam like its siblings. It is observable only when the two stacks
-    have bad pixels in different places, which is what this input arranges — so this is the test that
-    catches a well-meaning "fix" unifying the three.
+    The open beam's dead block is at y 4:6, x 0:2 and the sample's at y 0:2, x 2:4, so a rebin by 2
+    collapses them to superpixels (2, 0) and (0, 1). Only the first may be masked.
     """
     output_path = tmp_path / f"{name}_rebin_masks.hdf5"
     _run(name, split_dead_inputs, output_path, rebin_by_spatial=2)
 
-    expected = _mask(_SIZE // 2, expected_dead_superpixels, xy_axes=_XY_AXES[name])
+    expected = _mask(_SIZE // 2, [(2, 0)], xy_axes=_XY_AXES[name])
     _, written = _written_masks(output_path)
     np.testing.assert_array_equal(written["dead"], expected)
-    assert written["dead"].any(), "no dead superpixel survived the rebin, so this input proves nothing"
 
 
 # --------------------------------------------------------------------------------------

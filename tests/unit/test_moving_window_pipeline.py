@@ -53,8 +53,7 @@ def _ob_frame(index):
 # no mask. ``detect_hot_pixels`` thresholds at ``median + 5 x MAD x 1.4826``, so a sharp feature on
 # an otherwise uniform frame leaves the MAD at zero, puts the threshold on the median, and flags the
 # feature as hot — after which the window would correctly exclude those pixels and disagree with the
-# reference. It has to hold for the SAMPLE too, not just the open beam: ``venus_tpx3_histogram``
-# re-detects its masks from the sample after a spatial rebin, where the other two use the open beam.
+# reference. The masks come from the open beam, and the sample is kept smooth as well.
 # Verified over every combination these tests exercise — raw, cropped, 2x-rebinned and both — that
 # ``detect_hot_pixels`` and ``detect_dead_pixels`` each flag zero pixels.
 

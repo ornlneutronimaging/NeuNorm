@@ -61,8 +61,8 @@ def run_mars_tpx3_pipeline(  # noqa: C901
     2. Convert events to 2D histogram
     3. Run combine (optional)
     4. ROI clip (optional)
-    5. Dead pixel detection
-    6. Hot pixel detection
+    5. Dead pixel detection (on the open beam)
+    6. Hot pixel detection (on the open beam)
     7. Gamma filtering
     8. Normalization
     9. Output
@@ -189,14 +189,12 @@ def run_mars_tpx3_pipeline(  # noqa: C901
             sample = apply_roi(sample, roi)
             ob = apply_roi(ob, roi)
 
+        # Bad pixels show in the open beam, where no sample can pass for them.
+        sample.masks["dead_pixels"] = detect_dead_pixels(ob)
+        sample.masks["hot_pixels"] = detect_hot_pixels(ob)
+
         # Average OB
         ob = prepare_reference(ob, dim="N_image")
-
-        # Dead pixel detection
-        sample.masks["dead_pixels"] = detect_dead_pixels(sample)
-
-        # Hot pixel detection
-        sample.masks["hot_pixels"] = detect_hot_pixels(sample)
 
         # Gamma filtering (optional)
         if gamma_filter:

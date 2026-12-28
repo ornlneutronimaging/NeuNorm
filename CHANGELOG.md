@@ -21,6 +21,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   mask that differs per image when the sample is a single image. Not covered: the CCD pipelines do not mask a pixel
   that is too bright in every frame, and with `gamma_filter=True` it still biases the region.
 
+- **MARS TPX3 and VENUS TPX3 histogram mode find dead and hot pixels in the open beam**, as VENUS TPX3
+  event mode does. `run_mars_tpx3_pipeline` always read them from the sample image, and
+  `run_venus_tpx3_histogram_pipeline` did after `rebin_by_spatial`. The hot-pixel limit is set by the
+  median of the image, so a sample over more than about half of the field made the open area beside it
+  look hot: with 70% covered, a transmission of 0.3 masked all of the open area and a `background_roi`
+  there stopped the run; 0.6 masked about half of it and shifted the result to 0.63. A sample that lets
+  nothing through was marked dead. **Results change**: the `dead` and `hot` masks of both pipelines
+  (histogram mode only with `rebin_by_spatial`), and in MARS TPX3 the transmission with
+  `background_roi`. A pixel that is bad in the sample but not in the open beam is not masked.
+
 ## [2.6.0] - 2026-10-02
 
 ### Changed

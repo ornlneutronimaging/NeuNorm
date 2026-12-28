@@ -229,8 +229,7 @@ def _crop_after_combine(pipeline: str, sample_runs, ob_runs, *, roi=None, **opti
     if factor is not None:
         sample = rebin_spatial(sample, factor)
         ob = rebin_spatial(ob, factor)
-        # TPX1 re-detects the masks from the open beam after a spatial rebin, TPX3 histogram from the sample.
-        _attach_masks(pipeline, sample, ob if pipeline == "tpx1" else sample)
+        _attach_masks(pipeline, sample, ob)
     spec = options.get("rebin_by_tof", False)
     if spec is not False:
         if spec is True:

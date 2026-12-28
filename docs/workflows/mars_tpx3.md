@@ -177,8 +177,9 @@ its own mean there. Both means cover the same pixels: a dead or hot pixel is lef
 ┌─────────────────────────────────────────────────────────────────┐
 │  STEP 5: Dead Pixel Detection                                   │
 │  ────────────────────────────                                   │
-│  • Identify pixels with zero summed counts in the SAMPLE        │
-│  • dead_mask = (Sample_summed == 0)  (sum over N_image)         │
+│  • Identify pixels with zero summed counts in the OPEN BEAM     │
+│  • dead_mask = (OB_summed == 0)  (sum over N_image)             │
+│  • A sample that lets nothing through is not masked             │
 │  • Output: 2D boolean mask                                      │
 └─────────────────────────────────────────────────────────────────┘
                               ↓
@@ -189,8 +190,8 @@ its own mean there. Both means cover the same pixels: a dead or hot pixel is lef
 │                                                                 │
 │  Detection methods:                                             │
 │    a) Statistical: pixels with anomalously high count rate      │
-│       on the SAMPLE, via a MAD threshold (default sigma=5.0):    │
-│       hot_mask = (Sample_summed > median + sigma×MAD×1.4826)     │
+│       on the OPEN BEAM, via a MAD threshold (sigma=5.0):        │
+│       hot_mask = (OB_summed > median + sigma×MAD×1.4826)        │
 │    b) Temporal: inconsistent counts across acquisitions         │
 │    c) ToT-based: events with abnormal ToT values                │
 │                                                                 │

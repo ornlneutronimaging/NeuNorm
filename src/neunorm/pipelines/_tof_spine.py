@@ -13,7 +13,7 @@ rather than encoded by which copy of the code you are reading.
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal, Optional
+from typing import Optional
 
 import numpy as np
 import scipp as sc
@@ -67,9 +67,8 @@ from neunorm.utils.progress import (
 class TofPipelineProfile:
     """What genuinely differs between the three VENUS TOF pipelines.
 
-    Every field records a difference that exists in the code today and is preserved verbatim, including
-    the two that look like oversights. They are named here rather than silently unified, because
-    unifying them would change published output.
+    Every field records a difference that exists in the code today and is preserved verbatim. They are
+    named here rather than silently unified, because unifying them would change published output.
 
     Parameters
     ----------
@@ -77,11 +76,6 @@ class TofPipelineProfile:
         How the pipeline names itself in its completion log line.
     detect_hot : bool
         Whether a hot-pixel mask is detected alongside the dead-pixel one. TPX1 does not.
-    remask_after_spatial_rebin_from : {"ob", "sample"}
-        Which stack the masks are re-detected from after a spatial rebin. Two pipelines use the open
-        beam; ``venus_tpx3_histogram`` uses the sample, which disagrees with its own pre-rebin
-        detection (that one reads the open beam). Preserved as-is: changing it changes that
-        pipeline's masks.
     hdf5_hot_pixel_mask : str, optional
         The mask name handed to :func:`~neunorm.exporters.hdf5_writer.write_hdf5` as
         ``hot_pixel_mask``, or ``None`` to leave the writer's default. TPX1 passes nothing, so a mask
@@ -95,7 +89,6 @@ class TofPipelineProfile:
 
     label: str
     detect_hot: bool
-    remask_after_spatial_rebin_from: Literal["ob", "sample"]
     hdf5_hot_pixel_mask: Optional[str]
     tiff_detector_model: Optional[str]
 
@@ -129,11 +122,11 @@ def require_matching_group_counts(sample_hdf5_paths, sample_tiff_paths, ob_hdf5_
         )
 
 
-def _attach_pixel_masks(sample: sc.DataArray, source: sc.DataArray, profile: TofPipelineProfile) -> None:
-    """Attach the dead (and, per profile, hot) pixel masks to ``sample``, detected from ``source``."""
-    sample.masks["dead_pixels"] = detect_dead_pixels(source)
+def _attach_pixel_masks(sample: sc.DataArray, ob: sc.DataArray, profile: TofPipelineProfile) -> None:
+    """Attach the dead (and, per profile, hot) pixel masks to ``sample``, detected from ``ob``."""
+    sample.masks["dead_pixels"] = detect_dead_pixels(ob)
     if profile.detect_hot:
-        sample.masks["hot_pixels"] = detect_hot_pixels(source)
+        sample.masks["hot_pixels"] = detect_hot_pixels(ob)
 
 
 def _resolve_tof_rebin_spec(spec, ob: sc.DataArray):
@@ -172,8 +165,7 @@ def _apply_rebinning(
         sample = rebin_spatial(sample, rebin_by_spatial)
         ob = rebin_spatial(ob, rebin_by_spatial)
         # redo mask after rebinning
-        source = ob if profile.remask_after_spatial_rebin_from == "ob" else sample
-        _attach_pixel_masks(sample, source, profile)
+        _attach_pixel_masks(sample, ob, profile)
 
     # TOF rebinning (optional): an integer factor, ``True`` for the statistics-based recommended
     # factor, or an explicit ``[[start, stop], ...]`` bin list. ``rebin_reduction`` selects how

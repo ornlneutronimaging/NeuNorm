@@ -20,6 +20,7 @@ class TestMarsTPX3Pipeline:
         cls.sample_paths = []
         cls.sample_paths_bad_pixels = []
         cls.ob_paths = []
+        cls.ob_paths_bad_pixels = []
 
         cls._tmpdir = tempfile.TemporaryDirectory()
         tmp_dir = Path(cls._tmpdir.name)
@@ -86,6 +87,19 @@ class TestMarsTPX3Pipeline:
                     "event_id", data=np.repeat(x_values, repeats) + np.repeat(y_values, repeats) * 32, dtype=np.int32
                 )
             cls.ob_paths.append(temp_path)
+
+        # the same OB with the dead pixel at (22, 8) and the hot pixel at (7, 19) of the bad samples
+        for i in range(3):
+            counts = np.full((32, 32), 99 + i)
+            counts[22, 8] = 0
+            counts[7, 19] = 1000
+            temp_path = tmp_dir / f"ob_bad_{i:03}.hdf5"
+            with h5py.File(temp_path, "w") as hf:
+                bank = hf.create_group("entry/bank1_events")
+                event_id = np.repeat(np.arange(32 * 32), counts.ravel())
+                bank.create_dataset("event_time_offset", data=np.zeros(event_id.size, dtype=np.int64))
+                bank.create_dataset("event_id", data=event_id, dtype=np.int32)
+            cls.ob_paths_bad_pixels.append(temp_path)
 
     @classmethod
     def teardown_class(cls):
@@ -213,7 +227,7 @@ class TestMarsTPX3Pipeline:
 
             transmission = run_mars_tpx3_pipeline(
                 sample_paths=[self.sample_paths_bad_pixels],
-                ob_paths=[self.ob_paths],
+                ob_paths=[self.ob_paths_bad_pixels],
                 output_path=output_path,
                 roi=(5, 5, 25, 25),
                 detector_shape=(32, 32),  # match our test data
@@ -225,16 +239,13 @@ class TestMarsTPX3Pipeline:
         assert transmission.shape == (5, 20, 20)
         for i in range(5):
             expected_value = np.full((20, 20), (81 + i) / 100)
-            expected_value[8 - 5, 22 - 5] = 0  # dead pixel should be zero after dark subtraction and normalization
-            expected_value[19 - 5, 7 - 5] = (
-                1000 / 100
-            )  # hot pixel should have very high value since gamma filter is disabled
+            expected_value[8 - 5, 22 - 5] = np.nan  # dead in sample and open beam: 0 / 0
+            expected_value[19 - 5, 7 - 5] = 1.0  # hot with the same counts in sample and open beam
             np.testing.assert_allclose(transmission.values[i], expected_value)
 
-        # check that the variances are higher for the hot pixel and near zero for the dead pixel
         approximate_variances = np.full((5, 20, 20), 0.011)
-        approximate_variances[:, 8 - 5, 22 - 5] = 0  # dead pixel should have zero variance
-        approximate_variances[:, 19 - 5, 7 - 5] = 0.433  # hot pixel should have higher variance
+        approximate_variances[:, 8 - 5, 22 - 5] = np.nan
+        approximate_variances[:, 19 - 5, 7 - 5] = 1 / 1000 + 1 / 3000  # relative variances of the hot counts
         np.testing.assert_allclose(transmission.variances, approximate_variances, atol=0.002)
 
         # Check the dead pixel masked
