@@ -171,4 +171,5 @@ file's metadata instead. They compound if both are used.
 
 Both leave bad pixels out in the same way: `rebin_by_spatial` sums the same good pixels in sample and open
 beam, and masks a block only when no good pixel is left. A block with fewer good pixels has fewer counts
-and a larger uncertainty.
+and a larger uncertainty. When both are used, the window gives a block without a good pixel the mean of its
+good neighbours, and the block keeps its mask.

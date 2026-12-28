@@ -4,6 +4,7 @@ import h5py
 import numpy as np
 import pytest
 import scipp as sc
+from loguru import logger
 from PIL import Image
 from test_progress_pipelines import _venus_metadata_nexus
 
@@ -31,9 +32,9 @@ def _images(bad):
     return {"sample": sample, "ob": ob}
 
 
-def _run_histogram(tmp_path, bad, **options):
+def _run_histogram(tmp_path, images, **options):
     kwargs = {}
-    for family, image in _images(bad).items():
+    for family, image in images.items():
         tiffs = [tmp_path / f"{family}_{i}.tiff" for i in range(_FRAMES)]
         for path in tiffs:
             Image.fromarray(image.astype(np.float32)).save(path)
@@ -44,9 +45,9 @@ def _run_histogram(tmp_path, bad, **options):
     return run_venus_tpx3_histogram_pipeline(output_path=tmp_path / "out.hdf5", **kwargs, **options)
 
 
-def _run_event(tmp_path, bad, **options):
+def _run_event(tmp_path, images, **options):
     paths = {}
-    for family, image in _images(bad).items():
+    for family, image in images.items():
         paths[family] = _venus_metadata_nexus(tmp_path / f"{family}.nxs.h5", _CHARGE, tof_bins=_FRAMES)
         event_id = np.repeat(np.arange(_SIZE * _SIZE) + 1_000_000, image.ravel())
         with h5py.File(paths[family], "a") as file:
@@ -80,7 +81,7 @@ def _image(result, frame=0):
 @pytest.mark.parametrize("brightness", [1.4, 3, 30])
 def test_a_hot_pixel_leaves_both_sums(tmp_path, run, factor, brightness):
     """In a 2x2 block the result would be 0.34, 0.25 and 0.05 where the transmission is 0.5."""
-    values, variances, mask = _image(run(tmp_path, {_HOT: brightness}, rebin_by_spatial=factor))
+    values, variances, mask = _image(run(tmp_path, _images({_HOT: brightness}), rebin_by_spatial=factor))
 
     assert not mask.any()
     np.testing.assert_allclose(values, 0.5, rtol=1e-6)
@@ -96,7 +97,7 @@ def test_only_a_block_without_a_good_pixel_is_masked(tmp_path, run):
     bad = {(4, 8): 30, (4, 9): 0, (5, 8): 30, (5, 9): 0}  # block (2, 4): two hot, two dead
     bad.update({(0, 0): 30, (0, 1): 30, (1, 0): 30})  # block (0, 0): one good pixel
 
-    values, _, mask = _image(run(tmp_path, bad, rebin_by_spatial=2))
+    values, _, mask = _image(run(tmp_path, _images(bad), rebin_by_spatial=2))
 
     expected = np.zeros((8, 8), dtype=bool)
     expected[2, 4] = True
@@ -108,9 +109,66 @@ def test_only_a_block_without_a_good_pixel_is_masked(tmp_path, run):
     "option", [{"spectrum_roi": (2, 1, 7, 5)}, {"moving_window": MovingWindow(x=3, y=3)}], ids=["spectrum", "window"]
 )
 def test_regions_and_windows_over_a_rebinned_hot_pixel(tmp_path, option):
-    result = _run_histogram(tmp_path, {_HOT: 30}, rebin_by_spatial=2, **option)
+    result = _run_histogram(tmp_path, _images({_HOT: 30}), rebin_by_spatial=2, **option)
 
     np.testing.assert_allclose(result.values, 0.5, rtol=1e-6)
+
+
+def test_a_window_fills_a_block_without_a_good_pixel_and_keeps_its_mask(tmp_path):
+    bad = dict.fromkeys([(4, 8), (4, 9), (5, 8), (5, 9)], 30)
+    images = _images(bad)
+
+    values, _, mask = _image(_run_histogram(tmp_path, images, rebin_by_spatial=2, moving_window=MovingWindow(x=3, y=3)))
+
+    expected = np.zeros((8, 8), dtype=bool)
+    expected[2, 4] = True
+    np.testing.assert_array_equal(mask, expected)
+    np.testing.assert_allclose(values, 0.5, rtol=1e-6)
+
+
+@_MODES
+def test_a_spectrum_over_different_blocks_weights_every_good_pixel_alike(tmp_path, run):
+    """Blocks of transmission 0.2 and 0.8, where one pixel of four is good in the first."""
+    images = _images({})
+    images["sample"][:, :8] = _COUNTS // 5
+    images["sample"][:, 8:] = 4 * _COUNTS // 5
+    for pixel in [(4, 6), (4, 7), (5, 6)]:
+        images["ob"][pixel] *= 30
+        images["sample"][pixel] *= 30
+
+    blocks = run(tmp_path, images, rebin_by_spatial=2, spectrum_roi=(3, 2, 5, 3))
+
+    np.testing.assert_allclose(blocks.values, (0.2 + 4 * 0.8) / 5, rtol=1e-6)
+
+
+@_MODES
+@pytest.mark.parametrize("factor", [1, (1, 1)])
+@pytest.mark.parametrize(
+    "options",
+    [{}, {"spectrum_roi": (0, 0, 16, 16)}, {"moving_window": MovingWindow(x=3, y=3)}],
+    ids=["image", "spectrum", "window"],
+)
+def test_a_factor_of_one_is_no_factor(tmp_path, run, factor, options):
+    """Five good pixels give 5 counts per frame, too few for one frame; a hot pixel would hide that."""
+    image = np.zeros((_SIZE, _SIZE), dtype=int)
+    image[3, 3:8] = 1
+    image[_HOT] = 400
+    images = {"sample": image, "ob": image}
+
+    def outcome(name, **factor):
+        messages = []
+        sink = logger.add(messages.append, level="WARNING", format="{message}")
+        (tmp_path / name).mkdir()
+        try:
+            result = run(tmp_path / name, images, rebin_by_tof=True, **factor, **options)
+        finally:
+            logger.remove(sink)
+        return result, messages
+
+    (without, expected), (with_one, messages) = outcome("none"), outcome("one", rebin_by_spatial=factor)
+
+    assert sc.identical(with_one, without, equal_nan=True)
+    assert messages == expected
 
 
 def _counts(masks):

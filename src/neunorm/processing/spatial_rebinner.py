@@ -35,6 +35,25 @@ def _block_masks(data: sc.DataArray, factors: dict[str, int]) -> dict[str, sc.Va
     return masks
 
 
+def spatial_factors(factor: int | tuple[int, int]) -> tuple[int, int]:
+    """Return the ``(x, y)`` rebinning factors that one factor or a pair stands for.
+
+    Raises
+    ------
+    ValueError
+        If ``factor`` is not a positive integer or a tuple of two.
+    """
+    if isinstance(factor, int):
+        factors = (factor, factor)
+    elif isinstance(factor, tuple) and len(factor) == 2 and all(isinstance(f, int) for f in factor):
+        factors = factor
+    else:
+        raise ValueError("Factor must be an integer or a tuple of two integers.")
+    if min(factors) <= 0:
+        raise ValueError("Rebinning factors must be positive integers.")
+    return factors
+
+
 def rebin_spatial(data: sc.DataArray, factor: int | tuple[int, int]) -> sc.DataArray:
     """Bin NxN spatial pixels. Trade-off: lose spatial resolution.
 
@@ -65,17 +84,7 @@ def rebin_spatial(data: sc.DataArray, factor: int | tuple[int, int]) -> sc.DataA
     if "x" not in data.dims or "y" not in data.dims:
         raise ValueError("Input data must have spatial dimensions 'x' and 'y'.")
 
-    # Validate factor and determine factor_x and factor_y
-    if isinstance(factor, int):
-        factor_x = factor_y = factor
-    elif isinstance(factor, tuple) and len(factor) == 2 and all(isinstance(f, int) for f in factor):
-        factor_x, factor_y = factor
-    else:
-        raise ValueError("Factor must be an integer or a tuple of two integers.")
-
-    if factor_x <= 0 or factor_y <= 0:
-        raise ValueError("Rebinning factors must be positive integers.")
-
+    factor_x, factor_y = spatial_factors(factor)
     if factor_x == 1 and factor_y == 1:
         return data  # No rebinning needed
 
