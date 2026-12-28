@@ -17,9 +17,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   follows the pixels that are left. **Results change** for `run_mars_ccd_pipeline`,
   `run_mars_tpx3_pipeline` and `run_venus_ccd_pipeline` with `background_roi`, and for
   `normalize_transmission` and `normalize_with_dark` with `background_roi` and a mask, when a masked
-  pixel lies in the region. Without one they do not. `normalize_transmission` refuses an open-beam pixel
-  mask that differs per image when the sample is a single image. Not covered: the CCD pipelines do not mask a pixel
-  that is too bright in every frame, and with `gamma_filter=True` it still biases the region.
+  pixel lies in the region. Without one they do not. A mask with another dimension, such as one per image,
+  is not shared. Not covered: the CCD pipelines do not mask a pixel that is too bright in every frame, and
+  with `gamma_filter=True` it still biases the region.
 
 - **`rebin_by_spatial` sums the same pixels in sample and open beam.** The bad-pixel masks sat on the
   sample alone, so a hot pixel was left out of the sample's block but counted in the open beam's. For a
