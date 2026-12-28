@@ -148,11 +148,16 @@ once rather than after the processing work is done.
 
 **Exposure times.** The pipeline divides counts and does not correct for the exposure time. When the
 `ExposureTime` of sample and open beam differ by more than `metadata_match_atol` (default 0), it stops
-with an error that names both times. With `background_roi` the difference cancels, so the run continues
-with a warning. An image without a readable time is left out of the comparison: the known times are still
-compared, and the run warns how many are missing, also with `background_roi`. When no image of the sample or of the open beam has a
-time, nothing can be compared and the run warns. That is also the case when one TIFF file of a run lacks
-the tag, because a tag is read only when every file of the run has it.
+with an error that names both times. With `background_roi` it continues with a warning. The difference then
+cancels only without a dark frame. A dark frame can match only one of the two times, so the subtraction
+leaves an error: 30 s sample, 60 s open beam and 60 s dark with a dark rate of 5% of the beam give 0.474 for a
+transmission of 0.5. Use equal times when dark correction matters.
+
+An image without a readable time is left out of the comparison: the known times are still compared, and the
+run warns how many are missing, also with `background_roi` and with several runs. Known times that differ
+between the runs of one kind stop the run. When no image of the sample or of the open beam has a time,
+nothing can be compared and the run warns. When one TIFF file of a run lacks the tag, all images of that run
+count as missing, because a tag is read only when every file of the run has it.
 
 ---
 
@@ -185,6 +190,7 @@ the tag, because a tag is read only when every file of the run has it.
 │                                                                 │
 │  Compare ExposureTime of sample and OB:                         │
 │    • Different: stop, or warn if background_roi is given        │
+│      (exact only without a dark frame)                          │
 └─────────────────────────────────────────────────────────────────┘
                               ↓
 ┌─────────────────────────────────────────────────────────────────┐

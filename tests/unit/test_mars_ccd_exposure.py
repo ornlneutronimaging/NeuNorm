@@ -139,6 +139,59 @@ def test_a_missing_time_beside_equal_ones_is_a_warning(tmp_path, warnings, famil
     assert [message.strip() for message in warnings if f"1 of 2 {family} images" in message]
 
 
+@pytest.mark.parametrize("missing", ["nan", "", "unknown"])
+def test_several_runs_without_a_readable_time_reach_the_warning(tmp_path, warnings, missing):
+    transmission = _run(tmp_path, [[missing], [missing]], [[30.0], [30.0]])
+
+    np.testing.assert_allclose(transmission.values[:, 4:], _TRANSMISSION, rtol=1e-6)
+    assert np.isnan(transmission.coords["ExposureTime"].values).all()
+    assert any("No exposure time could be read for 2 of 2 sample images." in message for message in warnings)
+
+
+def test_a_time_known_in_one_of_several_runs_is_compared(tmp_path, warnings):
+    transmission = _run(tmp_path, [[30.0, 30.0], ["unknown", 30.0]], [[30.0], ["unknown"]])
+
+    np.testing.assert_allclose(transmission.values[:, 4:], _TRANSMISSION, rtol=1e-6)
+    np.testing.assert_allclose(transmission.coords["ExposureTime"].values, [30.0, 30.0])
+    assert any("1 of 4 sample images and 1 of 2 open beam images." in message for message in warnings)
+
+    with pytest.raises(ValueError, match="sample 30, open beam 60"):
+        _run(tmp_path, [[30.0], ["unknown"]], [[60.0], [60.0]])
+
+
+def test_known_times_that_differ_between_runs_stop_beside_a_missing_one(tmp_path):
+    with pytest.raises(ValueError, match="'ExposureTime' of image 0 does not match between the sample runs"):
+        _run(tmp_path, [["unknown"], [30.0], [60.0]], [[30.0]])
+
+
+def test_dark_runs_without_a_readable_time_are_combined(tmp_path, warnings):
+    dark = [[_write(tmp_path / f"dark_{i}.tiff", np.full((16, 16), 7.0), "unknown")] for i in range(2)]
+
+    transmission = _run(tmp_path, [[30.0]], [[30.0]], dark_paths=dark)
+
+    expected = (_RATE * 30 * _TRANSMISSION - 7) / (_RATE * 30 - 7)
+    np.testing.assert_allclose(transmission.values[:, 4:], expected, rtol=1e-6)
+    assert any("2 of 2 dark images have no readable exposure time" in message for message in warnings)
+
+
+def test_background_roi_with_a_dark_frame_does_not_cancel_the_exposure(tmp_path, warnings):
+    """A dark rate of 1 count per second and a 60 s dark frame leave 30 counts too few in the 30 s sample."""
+    files = {}
+    for name, exposure, signal in (
+        ("sample", 30.0, _sample_counts(30.0)),
+        ("ob", 60.0, np.full((16, 16), _RATE * 60)),
+        ("dark", 60.0, np.zeros((16, 16))),
+    ):
+        files[name] = [[_write(tmp_path / f"{name}.tiff", signal + exposure, exposure)]]
+
+    transmission = run_mars_ccd_pipeline(
+        files["sample"], files["ob"], files["dark"], tmp_path / "out.hdf5", background_roi=_BACKGROUND
+    )
+
+    np.testing.assert_allclose(transmission.values[:, 4:], 270 / 570, rtol=1e-6)
+    assert any("only without a dark frame" in message for message in warnings)
+
+
 def test_fits_exposure_times_are_compared(tmp_path):
     """FITS stores its keywords in upper case."""
     paths = {}

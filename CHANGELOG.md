@@ -13,10 +13,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   divided the counts without comparing the times, so a 30 s sample with a 60 s open beam gave a
   transmission of 0.25 instead of 0.5, with no message. It raises a `ValueError` that names both
   times. The tolerance is `metadata_match_atol`, the one used between runs. With `background_roi` the
-  factor cancels, so the run continues with a warning. Images without a readable `ExposureTime` are
-  counted in a warning, also with `background_roi`, and the other times are still compared. There is no
-  correction by exposure time. Results of runs that pass do not change; **check earlier
-  results made without `background_roi` if the exposure times could have differed.**
+  run continues with a warning: the factor cancels without a dark frame. With one it does not cancel
+  exactly, because a dark frame can match only one of the two times: 30 s sample, 60 s open beam and 60 s
+  dark with a dark rate of 5% of the beam give 0.474 instead of 0.5. Images without a readable
+  `ExposureTime` are counted in a warning, also with `background_roi`, and the other times are still
+  compared. Several runs with such images used to stop while they were combined; they continue with the
+  same warning. There is no correction by exposure time. Results of runs with equal times do not change;
+  **check earlier results if the exposure times could have differed: those without `background_roi`, and
+  those with `background_roi` and a dark frame.**
 
 ## [2.6.0] - 2026-10-02
 
