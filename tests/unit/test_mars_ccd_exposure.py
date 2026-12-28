@@ -100,10 +100,26 @@ def test_exposures_averaged_over_runs_are_compared_up_to_rounding(tmp_path, warn
 
 
 def test_a_missing_exposure_time_is_reported(tmp_path, warnings):
-    transmission = _run(tmp_path, [[30.0]], [[60.0]], tags=False)
+    transmission = _run(tmp_path, [[30.0]], [[60.0, 60.0]], tags=False)
 
     np.testing.assert_allclose(transmission.values[:, 4:], _TRANSMISSION / 2, rtol=1e-6)
-    assert any("no exposure time" in message for message in warnings)
+    assert any("1 of 1 sample images and 2 of 2 open beam images" in message for message in warnings)
+
+
+@pytest.mark.parametrize(
+    ("sample", "ob", "tags", "missing"),
+    [
+        ([30.0, "nan"], [30.0], True, "1 of 2 sample images."),
+        ([30.0, "nan"], [60.0, "nan"], True, "1 of 2 sample images and 1 of 2 open beam images."),
+        ([30.0], [60.0], False, "1 of 1 sample images and 1 of 1 open beam images."),
+    ],
+    ids=["equal", "different", "none"],
+)
+def test_missing_times_are_counted_with_a_background_roi_too(tmp_path, warnings, sample, ob, tags, missing):
+    transmission = _run(tmp_path, [sample], [ob], tags=tags, background_roi=_BACKGROUND)
+
+    np.testing.assert_allclose(transmission.values[:, 4:], _TRANSMISSION, rtol=1e-6)
+    assert any(missing in message for message in warnings)
 
 
 @pytest.mark.parametrize("missing", ["nan", "", "unknown"])
