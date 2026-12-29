@@ -45,6 +45,11 @@ _TPX3_EVENT_PROFILE = TofPipelineProfile(
 )
 
 
+def _recorded_detector_logs(runs: Sequence[sc.DataArray]) -> list[str]:
+    """List the detector logs that at least one run has, which must then match across all runs."""
+    return [key for key in ("detector_time_offset", "detector") if any(key in run.coords for run in runs)]
+
+
 def run_venus_tpx3_event_pipeline(
     sample_paths: Sequence[str | Path],
     ob_paths: Sequence[str | Path],
@@ -294,7 +299,7 @@ def run_venus_tpx3_event_pipeline(
         sample = combine_runs(
             samples,
             metadata_keys_to_sum=["proton_charge", "duration"],
-            metadata_check_match=["detector_time_offset", "detector"],
+            metadata_check_match=_recorded_detector_logs(samples),
             normalize_by_runs=True,
         )
         combine()
@@ -303,7 +308,7 @@ def run_venus_tpx3_event_pipeline(
         ob = combine_runs(
             obs,
             metadata_keys_to_sum=["proton_charge", "duration"],
-            metadata_check_match=["detector_time_offset", "detector"],
+            metadata_check_match=_recorded_detector_logs(obs),
             normalize_by_runs=True,
         )
         combine()
