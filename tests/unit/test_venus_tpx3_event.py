@@ -496,3 +496,27 @@ class TestVenusTPX3EventPipeline:
             with h5py.File(output_path, "r") as hf:
                 assert "metadata/air_roi" in hf
                 assert json.loads(hf["metadata/air_roi"].asstr()[()]) == {"mask": mask.provenance_summary()}
+
+
+def test_default_detector_shape_puts_venus_events_on_their_pixels(tmp_path):
+    """VENUS bank100 numbers a 512 x 512 grid row by row, from 1,000,000 to 1,262,143."""
+    ids = np.arange(1_000_000, 1_262_144)
+    marked = {(0, 1): 1_000_512, (300, 200): 1_102_700, (511, 511): 1_262_143}  # (x, y): event ID
+    for name, event_ids in (("sample", np.append(ids, list(marked.values()))), ("ob", ids)):
+        with h5py.File(tmp_path / f"{name}.nxs.h5", "w") as hf:
+            hf["entry/proton_charge"] = [100.0]
+            hf["entry/duration"] = [60.0]
+            hf["entry/bank100_events/event_id"] = event_ids.astype(np.uint32)
+            hf["entry/bank100_events/event_time_offset"] = np.full(event_ids.size, 110.0)
+
+    transmission = run_venus_tpx3_event_pipeline(
+        [tmp_path / "sample.nxs.h5"],
+        [tmp_path / "ob.nxs.h5"],
+        BinningConfig(bins=1, bin_space="tof", tof_range=(100_000, 120_000), use_log_bin=False),
+        tmp_path / "out.h5",
+    )
+
+    expected = np.ones((512, 512))
+    for x, y in marked:
+        expected[y, x] = 2.0
+    np.testing.assert_allclose(transmission["tof", 0].transpose(["y", "x"]).values, expected)
