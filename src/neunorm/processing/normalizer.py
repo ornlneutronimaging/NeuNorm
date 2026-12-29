@@ -335,6 +335,7 @@ def _roi_dark_mean_covariance(
     ob_dc: sc.DataArray,
     dark: sc.DataArray,
     rois_bounds: list[Union[tuple[int, int, int, int], MaskROI]],
+    replaced: Optional[sc.Variable] = None,
 ) -> sc.Variable:
     """Covariance of the two **pooled** background-ROI means induced by the shared dark frame.
 
@@ -344,6 +345,9 @@ def _roi_dark_mean_covariance(
     A∩B is their intersection. With no masks this reduces to ``Var(pooled mean(D_roi))``. Spatial
     ``(x, y)`` masks (dead/hot pixels, as the CCD pipelines produce) give a scalar; a per-image
     ``(spectral, x, y)`` mask gives a per-spectral covariance (A∩B differs per image).
+
+    Pixels that are True in ``replaced`` stay in ``n_s`` and ``n_o`` but add no ``Var(D_k)``: their sample
+    value does not contain ``D_k``.
 
     Returns an ``sc.Variable`` in units of ``dark**2`` (counts**2): scalar for spatial masks,
     per-spectral for per-image masks.
@@ -392,6 +396,9 @@ def _roi_dark_mean_covariance(
         n_o = n_o_roi if n_o is None else n_o + n_o_roi
         # sum Var(D) over A∩B (ROI pixels kept in BOTH sample and OB).
         excl = ms if mo is None else (mo if ms is None else (ms | mo))
+        if replaced is not None:
+            replaced_roi = replaced["x", x0:x1]["y", y0:y1]
+            excl = replaced_roi if excl is None else (excl | replaced_roi)
         if excl is not None and (set(excl.dims) - set(d_roi.dims)):
             # Mask carries a dim the 2D dark ROI lacks (per-image (spectral, x, y), a purely
             # spectral per-frame mask, etc.): A∩B differs along that dim, so the covariance is
@@ -719,13 +726,12 @@ def normalize_with_dark(
     n_steps = normalize_with_dark_step_count(background_roi, proton_charge_sample)
     with resolve_progress(progress, stage, total=n_steps) as report:
         report.note("dark-correcting sample")
-        sample_dc = subtract_dark(sample, dark, clip_negative=sample_filter is None)
+        sample_dc = subtract_dark(sample, dark, clip_negative=True if sample_filter is None else None)
         report()
         replaced = None
         if sample_filter is not None:
-            del sample_dc.masks["negative"]
             filtered = sample_filter(sample_dc)
-            replaced = filtered.values != sample_dc.values
+            replaced = sc.values(filtered.data) != sc.values(sample_dc.data)
             sample_dc = filtered
             sample_dc.values = np.clip(sample_dc.values, 0, None)
         report.note("dark-correcting open beam")
@@ -763,7 +769,7 @@ def normalize_with_dark(
         s_v = sc.values(sample_dc)  # counts
         if replaced is not None:
             # A replacement comes from other pixels, so it shares no dark with this open-beam pixel.
-            s_v.values[replaced] = 0
+            s_v.values[replaced.values] = 0
         o_v = sc.values(ob_dc)  # counts
         var_d_v = sc.variances(dark)  # counts**2
         over_count = 2.0 * s_v * var_d_v / (o_v**3)
@@ -789,7 +795,7 @@ def normalize_with_dark(
         if background_roi is not None:
             # Cov(cs,co) is mask-consistent with cs/co (it counts only the ROI dark pixels left unmasked
             # in BOTH sample and OB), so a dead/hot pixel masked from one side does not pollute it.
-            cov_cs_co = _roi_dark_mean_covariance(sample_dc, ob_dc, dark, roi_list)
+            cov_cs_co = _roi_dark_mean_covariance(sample_dc, ob_dc, dark, roi_list, replaced)
             t_v = sc.values(transmission)
             over_count = over_count + 2.0 * t_v * t_v * cov_cs_co / (cs_v * co_v)
 

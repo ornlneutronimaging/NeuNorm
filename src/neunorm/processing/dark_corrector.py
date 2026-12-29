@@ -2,12 +2,14 @@
 Dark current correction.
 """
 
+from typing import Optional
+
 import numpy as np
 import scipp as sc
 from loguru import logger
 
 
-def subtract_dark(data: sc.DataArray, dark: sc.DataArray, clip_negative: bool = True) -> sc.DataArray:
+def subtract_dark(data: sc.DataArray, dark: sc.DataArray, clip_negative: Optional[bool] = True) -> sc.DataArray:
     """Subtract dark current with variance propagation.
 
     data_corr = data - dark
@@ -24,9 +26,10 @@ def subtract_dark(data: sc.DataArray, dark: sc.DataArray, clip_negative: bool = 
         Sample or OB histogram with variance
     dark : sc.DataArray
         Dark current histogram with variance
-    clip_negative : bool
+    clip_negative : bool or None
         If True, clip negative values to zero after subtraction (default: True)
         If False, value will be masked
+        If None, negative values stay as they are, without a mask
 
     Returns
     -------
@@ -59,7 +62,7 @@ def subtract_dark(data: sc.DataArray, dark: sc.DataArray, clip_negative: bool = 
 
     if clip_negative:
         corr.values = np.clip(corr.values, 0, None)
-    else:
+    elif clip_negative is not None:
         negative_mask = corr.values < 0
         corr.masks["negative"] = sc.array(dims=corr.dims, values=negative_mask, dtype=bool)
 

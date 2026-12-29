@@ -127,20 +127,46 @@ def test_open_beam_variance_matches_the_scatter(exposures):
         assert part.variances.mean() == pytest.approx(part.values.var(), rel=tolerance)
 
 
+def _image(values):
+    values = np.broadcast_to(values, SHAPE).astype(float)
+    return sc.DataArray(sc.array(dims=["y", "x"], values=values, variances=values, unit="counts"))
+
+
 def test_replaced_pixel_shares_no_dark_with_the_open_beam():
     """The variance of a replaced pixel has no shared-dark term; every other pixel keeps it."""
-
-    def image(values):
-        return sc.DataArray(sc.array(dims=["y", "x"], values=values, variances=values, unit="counts"))
-
     values = np.full(SHAPE, 5500.0)
     values[SPOT] = 60000
-    sample, ob, dark = image(values), image(np.full(SHAPE, 10500.0)), image(np.full(SHAPE, 500.0))
+    sample, ob, dark = _image(values), _image(10500), _image(500)
     result = normalize_with_dark(sample, ob, dark, sample_filter=apply_gamma_filter)
     independent = (values + 500) / 1e4**2 + T**2 * (10500 + 500) / 1e4**2
     shared = np.full(SHAPE, 2 * T * 500 / 1e4**2)
     shared[SPOT] = 0
     np.testing.assert_allclose(result.variances, independent - shared, rtol=1e-6)
+
+
+def test_replaced_pixel_shares_no_dark_with_the_background_mean():
+    """Where the filter replaced the background pixel, its dark does not reduce the variance; other images keep that."""
+    values = np.full(SHAPE, 5500.0)
+    values[SPOT] = 60000
+    sample = sc.concat([_image(values), _image(5500)], "N_image")
+    y, x = SPOT
+    result = normalize_with_dark(
+        sample, _image(10500), _image(500), background_roi=(x, y, x + 1, y + 1), sample_filter=apply_gamma_filter
+    )
+    pixel = 6000 / 5000**2 + 11000 / 1e4**2 - 2 * 500 / (5000 * 1e4)
+    hit_background = 60500 / 5000**2 + 11000 / 1e4**2
+    np.testing.assert_allclose(result.variances[:, 0, 0], [pixel + hit_background, 2 * pixel], rtol=1e-6)
+
+
+def test_sample_filter_keeps_a_mask_named_negative():
+    """A filter that replaces nothing gives the result without a filter, including the input's masks."""
+    sample = _image(np.where(np.arange(SHAPE[1]) < 10, 5500, 7500))
+    sample.masks["negative"] = sample.data < sc.scalar(6000.0, unit="counts")
+    args = (sample, _image(10500), _image(500))
+    expected = normalize_with_dark(*args, background_roi=(5, 5, 15, 15))
+    result = normalize_with_dark(*args, background_roi=(5, 5, 15, 15), sample_filter=lambda data: data.copy())
+    assert "negative" in result.masks
+    assert sc.identical(result, expected)
 
 
 def test_blank_open_beam_frame_is_outvoted():
