@@ -14,6 +14,11 @@ import scipp as sc
 from loguru import logger
 
 
+def _first_value(dataset: h5py.Dataset) -> float:
+    """Read a number stored as a scalar, or the first one of an array."""
+    return float(np.ravel(dataset[()])[0])
+
+
 def load_metadata(  # noqa: C901
     file_path: Union[str, Path],
     read_shutter_counts: bool = False,
@@ -61,11 +66,11 @@ def load_metadata(  # noqa: C901
 
         if "proton_charge" not in f["entry"]:
             raise KeyError("Expected 'proton_charge' dataset not found in HDF5 file under 'entry'")
-        metadata["proton_charge"] = sc.scalar(float(f["entry"]["proton_charge"][0]), unit="pC")
+        metadata["proton_charge"] = sc.scalar(_first_value(f["entry"]["proton_charge"]), unit="pC")
 
         if "duration" not in f["entry"]:
             raise KeyError("Expected 'duration' dataset not found in HDF5 file under 'entry'")
-        metadata["duration"] = sc.scalar(float(f["entry"]["duration"][0]), unit="s")
+        metadata["duration"] = sc.scalar(_first_value(f["entry"]["duration"]), unit="s")
 
         image_path = ""
         if "DASlogs" in f["entry"] and "BL10:Exp:IM:ImageFilePath" in f["entry"]["DASlogs"]:
