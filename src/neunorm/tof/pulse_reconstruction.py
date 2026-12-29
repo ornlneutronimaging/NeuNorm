@@ -400,7 +400,8 @@ def assign_chip_ids(
         1D integer pixel-coordinate arrays (same length), e.g. ``events.x`` / ``events.y``.
     detector_shape : tuple[int, int], optional
         ``(x_bins, y_bins)`` of the full detector; the chip boundary is at the midpoint of each
-        axis. Default ``(514, 514)`` to match the VENUS TPX3 pipeline / ``event_converter``.
+        axis. Default ``(514, 514)``, which counts the gap between the chips. Pass ``(512, 512)``
+        for events from VENUS NeXus files.
 
     Returns
     -------
