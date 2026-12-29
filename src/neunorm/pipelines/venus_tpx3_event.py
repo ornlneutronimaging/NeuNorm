@@ -54,7 +54,7 @@ def run_venus_tpx3_event_pipeline(
     air_roi: Optional[RegionLike] = None,
     rebin_by_tof: Optional[bool | int | list | tuple] = False,
     rebin_by_spatial: Optional[int | tuple[int, int]] = None,
-    detector_shape: tuple[int, int] = (514, 514),
+    detector_shape: tuple[int, int] = (512, 512),
     event_id_offset: int = 1_000_000,
     bank_name: str = "bank100",
     flight_path: sc.Variable = sc.scalar(VENUS_FLIGHT_PATH_M, unit="m"),
@@ -118,7 +118,7 @@ def run_venus_tpx3_event_pipeline(
         rebinning factor for both spatial axes. A ``(x, y)`` tuple selects per-axis rebinning
         factors. If None, no spatial rebinning is applied.
     detector_shape : tuple[int, int]
-        Shape of the TPX3 detector (default: (514, 514))
+        Grid ``(x, y)`` the event IDs are numbered on (default: (512, 512), without the gap between the chips)
     event_id_offset : int
         Offset to apply when unrolling event_id to x, y coordinates.
         This accounts for any non-zero starting point in the event_ids.

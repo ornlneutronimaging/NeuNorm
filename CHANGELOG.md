@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `run_venus_tpx3_event_pipeline` defaults to `detector_shape=(512, 512)`, the grid of the VENUS event IDs; `(514, 514)` put events on wrong pixels.
+
 ## [2.6.0] - 2026-10-02
 
 ### Changed
