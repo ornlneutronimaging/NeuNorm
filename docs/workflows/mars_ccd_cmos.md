@@ -203,7 +203,7 @@ once rather than after the processing work is done.
 │                                                                 │
 │  OB_corr = OB image - Dark_avg                                  │
 │                                                                 │
-│  Handle negative values:                                        │
+│  Handle negative values of OB_corr:                             │
 │    • Clip to zero OR                                            │
 │    • Flag as invalid                                            │
 └─────────────────────────────────────────────────────────────────┘
@@ -223,6 +223,9 @@ once rather than after the processing work is done.
 │    a) Automatic: threshold = data_max * factor                  │
 │    b) Manual: user-specified threshold                          │
 │    c) Statistical: z-score based outlier detection              │
+│                                                                 │
+│  Then clip negative Sample_corr values to zero, also without    │
+│  gamma filtering                                                │
 └─────────────────────────────────────────────────────────────────┘
                               ↓
 ┌─────────────────────────────────────────────────────────────────┐

@@ -210,7 +210,7 @@ flowchart TD
 │                                                                 │
 │  OB_corr = OB image - Dark_avg                                  │
 │                                                                 │
-│  Handle negative values: clip to zero or flag as invalid        │
+│  Handle negative OB_corr values: clip to zero or flag as invalid│
 └─────────────────────────────────────────────────────────────────┘
                               ↓
 ┌─────────────────────────────────────────────────────────────────┐
@@ -222,6 +222,9 @@ flowchart TD
 │    FOR each dark-corrected image:                               │
 │      • Detect gamma spikes (outliers > threshold)               │
 │      • Replace with local median (3x3 neighborhood)             │
+│                                                                 │
+│  Then clip negative Sample_corr values to zero, also without    │
+│  gamma filtering                                                │
 └─────────────────────────────────────────────────────────────────┘
                               ↓
 ┌─────────────────────────────────────────────────────────────────┐
