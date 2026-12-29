@@ -142,3 +142,18 @@ def combine_owned_runs(runs: list[sc.DataArray], **kwargs) -> sc.DataArray:
     if len(runs) == 1:
         return runs[0]
     return combine_runs(runs, **kwargs)
+
+
+def stack_open_beam_runs(runs: list[sc.DataArray], *, metadata_keys_to_sum: Sequence[str], **kwargs) -> sc.DataArray:
+    """Join the frames of all open-beam runs along ``N_image``; combine the runs if they hold fewer than three frames.
+
+    The keywords are those of ``combine_runs``, whose metadata checks apply either way. Joined frames keep only the
+    coordinates in ``metadata_keys_to_sum``, one value per frame.
+    """
+    combined = combine_owned_runs(runs, metadata_keys_to_sum=metadata_keys_to_sum, **kwargs)
+    if len(runs) == 1 or len(runs) * combined.sizes["N_image"] < 3:
+        return combined
+    # Other tags may be missing in some runs, which concat rejects.
+    return sc.concat(
+        [run.drop_coords([k for k in run.coords if k not in metadata_keys_to_sum]) for run in runs], "N_image"
+    )

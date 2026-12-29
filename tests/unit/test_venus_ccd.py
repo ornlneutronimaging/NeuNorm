@@ -288,8 +288,8 @@ class TestVenusCCDPipeline:
             expected_value = np.full((20, 20), ((81 + i) - 5) / (100 - 5) * 2)
             np.testing.assert_allclose(transmission.values[i], expected_value, rtol=1e-5)
 
-        # Combining runs reduces the variances: 0.0185 to 0.0198 across the 5 images, the shared dark counted once.
-        np.testing.assert_allclose(transmission.variances, 0.0191, atol=0.0007)
+        # Combining runs reduces the variances: 0.0183 to 0.0195 across the 5 images, the shared dark counted once.
+        np.testing.assert_allclose(transmission.variances, 0.0189, atol=0.0007)
 
         # The mask should only have the dead pixel masked
         expected_dead_pixel_mask = np.zeros((20, 20), dtype=bool)

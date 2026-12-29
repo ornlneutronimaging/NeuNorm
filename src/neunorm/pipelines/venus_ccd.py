@@ -25,7 +25,7 @@ from neunorm.exporters.hdf5_writer import hdf5_export_step_count, write_hdf5
 from neunorm.exporters.tiff_writer import tiff_export_step_count, write_tiff_stack
 from neunorm.filters.gamma_filter import GAMMA_FILTER_STEPS, apply_gamma_filter
 from neunorm.pipelines._output_path import HDF5_SUFFIXES, TIFF_SUFFIXES, resolve_output_path, unsupported_suffix_error
-from neunorm.pipelines._run_loading import FrameSize, combine_owned_runs, load_runs
+from neunorm.pipelines._run_loading import FrameSize, combine_owned_runs, load_runs, stack_open_beam_runs
 from neunorm.processing.air_region_corrector import apply_air_region_correction
 from neunorm.processing.normalizer import (
     BackgroundROILike,
@@ -84,8 +84,8 @@ def run_venus_ccd_pipeline(  # noqa: C901
         List of lists of paths to sample TIFF or FITS files.
         Each inner list represents a run that should be combined before processing.
     ob_paths : Sequence[Sequence[str | Path]]
-        List of lists of paths to open beam TIFF or FITS files.
-        Each inner list represents a run that should be combined before processing.
+        List of lists of paths to open beam TIFF or FITS files, one inner list per run.
+        From three frames in total, the frames of all runs enter one median; fewer are averaged.
     dark_paths : Optional[Sequence[Sequence[str | Path]]]
         List of lists of paths to dark current TIFF or FITS files.
         Each inner list represents a run that should be combined before processing.
@@ -186,7 +186,7 @@ def run_venus_ccd_pipeline(  # noqa: C901
         del samples
 
         combine.note(f"combining {len(ob)} open-beam run(s)")
-        ob = combine_owned_runs(
+        ob = stack_open_beam_runs(
             ob,
             metadata_keys_to_sum=pc_keys,
             metadata_check_match=["ManufacturerStr"],

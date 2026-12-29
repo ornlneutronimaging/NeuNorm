@@ -171,7 +171,8 @@ once rather than after the processing work is done.
 │  ────────────────────────────────                               │
 │  IF multiple runs provided:                                     │
 │    • Aggregate sample images across runs                        │
-│    • Aggregate OB images across runs                            │
+│    • Join the OB frames of all runs, if three or more; else     │
+│      average them across runs                                   │
 │    • Aggregate dark images across runs                          │
 │    • Average ExposureTime across runs (normalize_by_runs=True)  │
 └─────────────────────────────────────────────────────────────────┘

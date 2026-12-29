@@ -16,6 +16,16 @@ SHAPE = (24, 24)
 DARK, SAMPLE, OPEN_BEAM = 500, 5000, 10000
 T = SAMPLE / OPEN_BEAM
 SPOT = (10, 12)
+TAGS = {
+    65022: "RunNo:1",  # left out of the first frame of each family
+    65025: "ManufacturerStr:ANDOR",
+    65027: "ExposureTime:30.0",
+    65029: "IntegratedPCharge:0.1",
+    65052: "MotSlitVB.RBV:42.3",
+    65054: "MotSlitVT.RBV:42.8",
+    65056: "MotSlitHR.RBV:41.4",
+    65058: "MotSlitHL.RBV:42.4",
+}
 
 both_pipelines = pytest.mark.parametrize("pipeline", PIPELINES)
 
@@ -26,16 +36,17 @@ def _frames(level, n, hot=0):
     return frames
 
 
-def _run(pipeline, tmp_path, sample, ob, dark=None, **kwargs):
+def _run(pipeline, tmp_path, sample, ob, dark=None, one_run_per_frame=False, **kwargs):
     paths = {}
     for family, frames in (("sample", sample), ("ob", ob), ("dark", dark)):
         paths[family] = []
         for i, frame in enumerate(() if frames is None else frames):
             paths[family].append(tmp_path / f"{family}_{i}.tiff")
-            tags = [(65027, "s", 0, "ExposureTime:30.0", True), (65029, "s", 0, "IntegratedPCharge:0.1", True)]
+            tags = [(tag, "s", 0, text, True) for tag, text in TAGS.items() if tag != 65022 or i]
             tifffile.imwrite(paths[family][-1], frame, extratags=tags, metadata=None)
+    runs = {name: [[p] for p in group] if one_run_per_frame else [group] for name, group in paths.items()}
     return PIPELINES[pipeline](
-        [paths["sample"]], [paths["ob"]], [paths["dark"]] if dark is not None else None, tmp_path / "t.h5", **kwargs
+        [paths["sample"]], runs["ob"], runs["dark"] if dark is not None else None, tmp_path / "t.h5", **kwargs
     )
 
 
@@ -76,11 +87,26 @@ def test_gamma_track_in_one_open_beam_drops_out(pipeline, n_ob, tmp_path):
 
 
 @both_pipelines
-def test_two_open_beams_are_averaged(pipeline, tmp_path):
+def test_seven_open_beam_runs_of_one_frame_equal_one_run_of_seven(pipeline, tmp_path):
+    """Open beams given as seven runs of one frame count as seven frames, so a gamma track drops out."""
+    ob = (_frames(OPEN_BEAM, 7) + 50 * np.arange(7)[:, None, None]).astype(np.uint16)
+    ob[1, 5, 3:20] = 60000
+    results = []
+    for split in (True, False):
+        (tmp_path / str(split)).mkdir()
+        results.append(_run(pipeline, tmp_path / str(split), _frames(SAMPLE, 1), ob, _frames(0, 2), split))
+    np.testing.assert_allclose(results[0].values, SAMPLE / (OPEN_BEAM + 150), rtol=1e-5)
+    np.testing.assert_allclose(results[0].values, results[1].values, rtol=1e-6)
+    np.testing.assert_allclose(results[0].variances, results[1].variances, rtol=1e-6)
+
+
+@both_pipelines
+@pytest.mark.parametrize("one_run_per_frame", [False, True])
+def test_two_open_beams_are_averaged(pipeline, one_run_per_frame, tmp_path):
     """Two open beams keep their average, a gamma hit included."""
     ob = _frames(OPEN_BEAM, 2)
     ob[1, *SPOT] += 20000
-    result = _run(pipeline, tmp_path, _frames(SAMPLE, 1), ob, _frames(0, 2))
+    result = _run(pipeline, tmp_path, _frames(SAMPLE, 1), ob, _frames(0, 2), one_run_per_frame)
     expected = np.full((1, *SHAPE), T)
     expected[0, *SPOT] = SAMPLE / (OPEN_BEAM + 10000)
     np.testing.assert_allclose(result.values, expected, rtol=1e-5)

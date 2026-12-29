@@ -241,7 +241,10 @@ def _combine_kwargs(pipeline: str, family: str, background_roi=None, metadata_ma
 
 
 def _load_and_combine(pipeline, groups, family, background_roi) -> sc.DataArray:
-    return combine_runs([load_stack(paths) for paths in groups], **_combine_kwargs(pipeline, family, background_roi))
+    runs = [load_stack(paths) for paths in groups]
+    if family == "ob" and sum(map(len, groups)) >= 3:
+        return sc.concat(runs, "N_image")
+    return combine_runs(runs, **_combine_kwargs(pipeline, family, background_roi))
 
 
 def _normalize(pipeline, sample, ob, dark, background_roi, gamma_filter) -> sc.DataArray:
