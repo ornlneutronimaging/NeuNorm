@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `run_venus_tpx3_event_pipeline` defaults to `detector_shape=(512, 512)`, the grid of the VENUS event IDs; `(514, 514)` put events on wrong pixels.
 - `run_venus_tpx3_event_pipeline` loads the SNS event files that rustpix writes: proton charge and duration may be scalars, and several runs may all lack the detector logs.
+- `run_venus_tpx3_event_pipeline` logs a warning that names the file when its proton charge is 0.
 
 ## [2.6.0] - 2026-10-02
 

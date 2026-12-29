@@ -3,6 +3,7 @@
 import h5py
 import numpy as np
 import pytest
+from loguru import logger
 
 from neunorm.data_models.tof import BinningConfig
 from neunorm.loaders.metadata_loader import load_metadata
@@ -52,3 +53,22 @@ def test_charge_and_duration_load_as_scalar_or_first_of_an_array(tmp_path, store
         f["entry/duration"] = stored
     metadata = load_metadata(path)
     assert (metadata["proton_charge"].value, metadata["duration"].value) == (7.0, 7.0)
+
+
+@pytest.mark.parametrize(
+    ("sample_charge", "ob_charge", "named", "value"),
+    [(0.0, 0.0, ["s.nxs.h5", "o.nxs.h5"], np.nan), (0.0, 200.0, ["s.nxs.h5"], np.inf), (100.0, 0.0, ["o.nxs.h5"], 0.0)],
+)
+def test_zero_proton_charge_warns_and_the_run_continues(tmp_path, sample_charge, ob_charge, named, value):
+    sample = write_run(tmp_path / "s.nxs.h5", ALL_PIXELS, sample_charge)
+    ob = write_run(tmp_path / "o.nxs.h5", ALL_PIXELS, ob_charge)
+    messages = []
+    sink = logger.add(lambda message: messages.append(message.record["message"]), level="WARNING")
+    try:
+        result = run_venus_tpx3_event_pipeline([sample], [ob], BINNING, tmp_path / "out.h5")
+    finally:
+        logger.remove(sink)
+    warned = [message for message in messages if "proton charge" in message]
+    assert len(warned) == len(named)
+    assert all(name in message for name, message in zip(named, warned))
+    np.testing.assert_array_equal(result.values, value)

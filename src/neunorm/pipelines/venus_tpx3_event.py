@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Literal, Optional, Sequence
 
 import scipp as sc
+from loguru import logger
 
 from neunorm import __version__
 from neunorm.data_models.moving_window import MovingWindow
@@ -43,6 +44,16 @@ _TPX3_EVENT_PROFILE = TofPipelineProfile(
     hdf5_hot_pixel_mask="hot_pixels",
     tiff_detector_model="TPX3",
 )
+
+
+def _warn_on_zero_proton_charge(run_path: str | Path, metadata: dict[str, sc.Variable]) -> None:
+    """Log a warning that names the file if its proton charge is 0."""
+    if metadata["proton_charge"].value == 0:
+        logger.warning(
+            "The proton charge in {} is 0: the transmission will be NaN, infinite or 0, "
+            "or wrongly scaled if it is combined with runs that have a charge.",
+            run_path,
+        )
 
 
 def _recorded_detector_logs(runs: Sequence[sc.DataArray]) -> list[str]:
@@ -246,6 +257,7 @@ def run_venus_tpx3_event_pipeline(
         samples = []
         for run_path in sample_paths:
             metadata = load_metadata(run_path)
+            _warn_on_zero_proton_charge(run_path, metadata)
             time_offset = metadata.get("detector_time_offset", sc.scalar(0.0, unit="us"))
             load_sample.note(Path(run_path).name)
             sample = convert_events_to_histogram(
@@ -271,6 +283,7 @@ def run_venus_tpx3_event_pipeline(
         obs = []
         for run_path in ob_paths:
             metadata = load_metadata(run_path)
+            _warn_on_zero_proton_charge(run_path, metadata)
             time_offset = metadata.get("detector_time_offset", sc.scalar(0.0, unit="us"))
             load_ob.note(Path(run_path).name)
             ob = convert_events_to_histogram(
