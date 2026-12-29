@@ -2,6 +2,8 @@
 Reference image preparation.
 """
 
+from typing import Optional
+
 import numpy as np
 import scipp as sc
 from loguru import logger
@@ -113,4 +115,49 @@ def prepare_reference(
             result.coords[name] = _reduce_coord(name, coord, method, dim) if dim in coord.dims else coord
             result.coords.set_aligned(name, False)
 
+    return result
+
+
+def prepare_open_beam(stack: sc.DataArray, dark: Optional[sc.DataArray] = None, dim: str = "N_image") -> sc.DataArray:
+    """Reduce open-beam frames to one image: the median of three or more frames, else the mean.
+
+    Before the median, each frame is scaled to the exposure of the median frame, since the variances do
+    not cover differences in exposure. Coordinates are reduced as in ``prepare_reference``.
+
+    Parameters
+    ----------
+    stack : sc.DataArray
+        Open-beam frames with variances; ``dim`` comes first.
+    dark : sc.DataArray, optional
+        Averaged dark image that is part of every frame; the scaling leaves it out.
+    dim : str
+        Dimension along which to reduce.
+
+    Returns
+    -------
+    sc.DataArray
+        Open-beam image with propagated variances, the dark image still included.
+    """
+    n_frames = stack.sizes[dim]
+    if n_frames < 3:
+        return prepare_reference(stack, dim=dim)
+
+    offset = 0 if dark is None else dark.values
+    typical = np.median(stack.values, axis=0) - offset
+    lit = typical > max(typical.mean() / 2, 0)
+    scaled = stack.copy()
+    inverse_sigma = np.zeros_like(typical)
+    for frame, variance in zip(scaled.values, scaled.variances, strict=True):
+        net = frame - offset
+        level = np.median(net[lit] / typical[lit]) if lit.any() else 1
+        if level > 0:
+            frame[:] = net / level + offset
+            variance /= level**2
+        with np.errstate(divide="ignore"):
+            inverse_sigma += 1 / np.sqrt(variance)
+
+    result = prepare_reference(scaled, method="median", dim=dim)
+    # Large-n variance of the median for unequal sigmas; 1 and 2.5 correct it for small n (Gaussian, within 1.5 %).
+    median_variance = np.pi / (2 * n_frames + (1 if n_frames % 2 else 2.5)) * (n_frames / inverse_sigma) ** 2
+    result.variances = np.where(np.isfinite(inverse_sigma), median_variance, result.variances)
     return result

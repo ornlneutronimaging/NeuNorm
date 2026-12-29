@@ -12,6 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `run_venus_tpx3_event_pipeline` defaults to `detector_shape=(512, 512)`, the grid of the VENUS event IDs; `(514, 514)` put events on wrong pixels.
 - `run_venus_tpx3_event_pipeline` loads the SNS event files that rustpix writes: proton charge and duration may be scalars, and several runs may all lack the detector logs.
 - `run_venus_tpx3_event_pipeline` logs a warning that names the file when its proton charge is 0.
+- `run_mars_ccd_pipeline` and `run_venus_ccd_pipeline` run the gamma filter after the dark image is subtracted, so a pixel that is hot in sample, dark and open beam is corrected and not set to 0. With a dark image and `gamma_filter=True`, these pixels and the pixels that the filter replaces change, in value and uncertainty; with `background_roi`, a hot pixel in the region also changes the scale of the image. `normalize_with_dark` takes `sample_filter`.
+- `run_mars_ccd_pipeline` and `run_venus_ccd_pipeline` use the median of three or more open-beam frames, each scaled to the exposure of the median frame, so a gamma track in one of them no longer darkens every image. With three or more frames, all transmission values change slightly and the uncertainty follows the median; one or two frames and the dark images are still averaged. Frames count after the runs are combined.
 
 ## [2.6.0] - 2026-10-02
 

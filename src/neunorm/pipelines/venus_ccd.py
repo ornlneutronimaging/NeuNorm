@@ -3,6 +3,7 @@ VENUS CCD/CMOS normalization pipeline.
 """
 
 from datetime import datetime
+from functools import partial
 from pathlib import Path
 from typing import Optional, Sequence
 
@@ -33,7 +34,7 @@ from neunorm.processing.normalizer import (
     normalize_with_dark,
     normalize_with_dark_step_count,
 )
-from neunorm.processing.reference_preparer import prepare_reference
+from neunorm.processing.reference_preparer import prepare_open_beam, prepare_reference
 from neunorm.tof.pixel_detector import detect_dead_pixels
 from neunorm.utils.progress import (
     STAGE_COMBINE_RUNS,
@@ -67,10 +68,10 @@ def run_venus_ccd_pipeline(  # noqa: C901
     - Load TIFF/FITS (sample, OB, dark [optional]), cropping each frame to the ROI (optional)
     - Load p_charge metadata
     - Run combine (critical for VENUS)
-    - Average dark (optional) / OB
+    - Average dark (optional); median of three or more OB, else average
     - Dead pixel detection
-    - Gamma filtering (optional, less critical than MARS)
     - Dark correction (optional)
+    - Gamma filtering (optional, less critical than MARS)
     - p_charge beam correction
     - Normalization
     - Air region correction (optional)
@@ -104,7 +105,7 @@ def run_venus_ccd_pipeline(  # noqa: C901
         number may differ, and the runs of one family must have the same number of frames of that size.
         A mismatch raises ``ValueError`` while the mismatched family loads, before any later family is read.
     gamma_filter : bool
-        Whether to apply gamma filtering to the sample data (default: True)
+        Whether to apply gamma filtering to the dark-corrected sample data (default: True)
     air_roi : ROI, MaskROI, or tuple, optional
         Region of interest for air correction — an ``ROI``, a bare ``(x0, y0, x1, y1)`` tuple, or an
         arbitrary-shape ``MaskROI`` selection. If None, air correction is not applied.
@@ -208,20 +209,23 @@ def run_venus_ccd_pipeline(  # noqa: C901
             combine()
             del dark_runs
 
-        # Average dark and OB
+        # Average the dark; median of three or more OB, else average
         if dark is not None:
             dark = prepare_reference(dark, dim="N_image")
-        ob = prepare_reference(ob, dim="N_image")
+        ob = prepare_open_beam(ob, dark)
 
         # Dead pixel detection
         sample.masks["dead_pixels"] = detect_dead_pixels(sample)
 
-        # Gamma filtering (optional). The step count comes from the filter's own constant: a
-        # handed-down reporter keeps the total its caller bound, so a literal here could drift.
+        # Gamma filtering (optional). With a dark, normalize_with_dark runs it on the dark-corrected sample:
+        # a hot pixel is an outlier only as long as the dark is in it.
+        sample_filter = None
         if gamma_filter:
-            sample = apply_gamma_filter(
-                sample, progress=run_progress.for_stage(STAGE_GAMMA_FILTER, total=GAMMA_FILTER_STEPS)
+            sample_filter = partial(
+                apply_gamma_filter, progress=run_progress.for_stage(STAGE_GAMMA_FILTER, total=GAMMA_FILTER_STEPS)
             )
+            if dark is None:
+                sample = sample_filter(sample)
 
         # Dark correction (optional) + normalization. The proton-charge coords are cast to float32
         # so the division does not silently re-promote the float32 image data to float64 (the coord
@@ -237,6 +241,7 @@ def run_venus_ccd_pipeline(  # noqa: C901
                     sample,
                     ob,
                     dark,
+                    sample_filter=sample_filter,
                     background_roi=background_roi,
                     progress=run_progress.for_stage(
                         STAGE_NORMALIZE, total=normalize_with_dark_step_count(background_roi)
@@ -262,6 +267,7 @@ def run_venus_ccd_pipeline(  # noqa: C901
                     sample,
                     ob,
                     dark,
+                    sample_filter=sample_filter,
                     proton_charge_sample=proton_charge_sample,
                     proton_charge_ob=proton_charge_ob,
                     progress=run_progress.for_stage(

@@ -30,7 +30,7 @@ flowchart TD
 
     subgraph Prepare["3. Reference Preparation"]
         G[Average Dark → 2D]
-        H[Average OB → 2D]
+        H[Median OB → 2D]
     end
 
     subgraph PixelDetect["4. Dead Pixel Detection"]
@@ -38,14 +38,14 @@ flowchart TD
         PM[Dead Pixel Mask]
     end
 
-    subgraph Gamma["5. Gamma Filtering"]
-        GF[Detect Gamma Spikes]
-        GR[Replace with Median]
-    end
-
-    subgraph DarkCorr["6. Dark Correction"]
+    subgraph DarkCorr["5. Dark Correction"]
         DC1["Sample_corr = Sample - Dark"]
         DC2["OB_corr = OB - Dark"]
+    end
+
+    subgraph Gamma["6. Gamma Filtering"]
+        GF[Detect Gamma Spikes]
+        GR[Replace with Median]
     end
 
     subgraph Norm["7. Normalization"]
@@ -78,10 +78,10 @@ flowchart TD
     G --> PD
     H --> PD
     PD --> PM
-    PM --> Gamma
+    PM --> DarkCorr
+    DC1 --> GF
     GF --> GR
-    Gamma --> DarkCorr
-    DC1 --> N
+    GR --> N
     DC2 --> N
     N --> UQ1
     UQ1 --> UQ2
@@ -180,8 +180,9 @@ once rather than after the processing work is done.
 │  STEP 3: Prepare Reference Images                               │
 │  ────────────────────────────────                               │
 │  • Average dark images: Dark_avg = mean(Dark, axis=0) → 2D      │
-│  • Average OB images: OB_avg = mean(OB, axis=0) → 2D            │
-│  • (Or use median for robustness against outliers)              │
+│  • OB image: median of three or more frames → 2D, each frame    │
+│    first scaled to the exposure of the median frame, so that a  │
+│    gamma track in one frame drops out; mean of one or two       │
 └─────────────────────────────────────────────────────────────────┘
                               ↓
 ┌─────────────────────────────────────────────────────────────────┐
@@ -194,11 +195,24 @@ once rather than after the processing work is done.
 └─────────────────────────────────────────────────────────────────┘
                               ↓
 ┌─────────────────────────────────────────────────────────────────┐
-│  STEP 5: Gamma Filtering                                        │
+│  STEP 5: Dark Current Correction                                │
+│  ───────────────────────────────                                │
+│  FOR each image i in Sample stack:                              │
+│    Sample_corr[i] = Sample[i] - Dark_avg                        │
+│                                                                 │
+│  OB_corr = OB image - Dark_avg                                  │
+│                                                                 │
+│  Handle negative values:                                        │
+│    • Clip to zero OR                                            │
+│    • Flag as invalid                                            │
+└─────────────────────────────────────────────────────────────────┘
+                              ↓
+┌─────────────────────────────────────────────────────────────────┐
+│  STEP 6: Gamma Filtering                                        │
 │  ───────────────────────                                        │
 │  CRITICAL for MARS (SANS beamline contamination)                │
 │                                                                 │
-│  FOR each image in Sample stack:                                │
+│  FOR each image in the dark-corrected Sample stack:             │
 │    • Detect gamma spikes (outliers > threshold)                 │
 │    • Replace with local median (3x3 neighborhood)               │
 │                                                                 │
@@ -208,19 +222,6 @@ once rather than after the processing work is done.
 │    a) Automatic: threshold = data_max * factor                  │
 │    b) Manual: user-specified threshold                          │
 │    c) Statistical: z-score based outlier detection              │
-└─────────────────────────────────────────────────────────────────┘
-                              ↓
-┌─────────────────────────────────────────────────────────────────┐
-│  STEP 6: Dark Current Correction                                │
-│  ───────────────────────────────                                │
-│  FOR each image i in Sample stack:                              │
-│    Sample_corr[i] = Sample[i] - Dark_avg                        │
-│                                                                 │
-│  OB_corr = OB_avg - Dark_avg                                    │
-│                                                                 │
-│  Handle negative values:                                        │
-│    • Clip to zero OR                                            │
-│    • Flag as invalid                                            │
 └─────────────────────────────────────────────────────────────────┘
                               ↓
 ┌─────────────────────────────────────────────────────────────────┐
@@ -243,7 +244,8 @@ once rather than after the processing work is done.
 │  ────────────────────────────────────                           │
 │  Poisson statistics for CCD counts:                             │
 │    σ_sample = √(Sample)                                         │
-│    σ_OB = √(OB_avg)                                             │
+│    σ_OB² = OB / N, or for the median of N ≥ 3 frames            │
+│      π / (2N + a) · (N / Σ 1/σ_i)², a = 1 (N odd), 2.5 (N even) │
 │    σ_dark = √(Dark_avg)                                         │
 │                                                                 │
 │  Error propagation through subtraction and division. The same  │

@@ -6,7 +6,7 @@ with proper uncertainty propagation and beam corrections.
 """
 
 import collections.abc
-from typing import Optional, Union
+from typing import Callable, Optional, Union
 
 import numpy as np
 import scipp as sc
@@ -657,6 +657,7 @@ def normalize_with_dark(
     background_roi: Optional[BackgroundROILike] = None,
     background_roi_strict: bool = True,
     *,
+    sample_filter: Optional[Callable[[sc.DataArray], sc.DataArray]] = None,
     progress: ProgressLike = False,
     stage: str = STAGE_NORMALIZE,
 ) -> sc.DataArray:
@@ -695,6 +696,9 @@ def normalize_with_dark(
     background_roi_strict : bool, optional
         See ``normalize_transmission``: ``False`` skips the strictly-positive/finite pooled-mean
         guard and lets zeros propagate (legacy 1.x semantics).
+    sample_filter : callable, optional
+        Replaces outliers in the dark-corrected sample, before negative values become 0. It must keep the
+        dimensions and take replacements from other pixels, such as ``apply_gamma_filter``.
     progress : bool or callable, optional
         Progress reporting, off by default. Reports the two dark subtractions, then hands the reporter
         to ``normalize_transmission`` so its steps continue the same count instead of restarting. The
@@ -715,8 +719,15 @@ def normalize_with_dark(
     n_steps = normalize_with_dark_step_count(background_roi, proton_charge_sample)
     with resolve_progress(progress, stage, total=n_steps) as report:
         report.note("dark-correcting sample")
-        sample_dc = subtract_dark(sample, dark)
+        sample_dc = subtract_dark(sample, dark, clip_negative=sample_filter is None)
         report()
+        replaced = None
+        if sample_filter is not None:
+            del sample_dc.masks["negative"]
+            filtered = sample_filter(sample_dc)
+            replaced = filtered.values != sample_dc.values
+            sample_dc = filtered
+            sample_dc.values = np.clip(sample_dc.values, 0, None)
         report.note("dark-correcting open beam")
         ob_dc = subtract_dark(ob, dark)
         report()
@@ -750,6 +761,9 @@ def normalize_with_dark(
         # broadcast and the per-image proton-charge ratio align by dimension name and (b) scipp
         # validates units: counts * counts**2 / counts**3 = dimensionless, matching Var(T).
         s_v = sc.values(sample_dc)  # counts
+        if replaced is not None:
+            # A replacement comes from other pixels, so it shares no dark with this open-beam pixel.
+            s_v.values[replaced] = 0
         o_v = sc.values(ob_dc)  # counts
         var_d_v = sc.variances(dark)  # counts**2
         over_count = 2.0 * s_v * var_d_v / (o_v**3)

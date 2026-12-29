@@ -13,7 +13,7 @@ from neunorm import __version__
 from neunorm.loaders.stack_loader import load_stack
 from neunorm.pipelines.venus_ccd import run_venus_ccd_pipeline
 from neunorm.processing.normalizer import normalize_transmission
-from neunorm.processing.reference_preparer import prepare_reference
+from neunorm.processing.reference_preparer import prepare_open_beam
 from neunorm.processing.run_combiner import combine_runs
 
 
@@ -197,7 +197,7 @@ class TestVenusCCDPipeline:
             # rtol consistent with float32 compute precision
             np.testing.assert_allclose(image.values[i], (81 + i - 5) / (100 - 5) * 2, rtol=1e-5)
         # Check uncertainty data exists and is reasonable
-        np.testing.assert_allclose(image.variances, 0.047, rtol=0.1)
+        np.testing.assert_allclose(image.variances, 0.0504, rtol=0.05)
         assert "scitiff-mask" in image.masks
         assert image.masks["scitiff-mask"].shape == (5, 20, 20)
         np.testing.assert_array_equal(image.masks["scitiff-mask"].values, False)
@@ -247,7 +247,7 @@ class TestVenusCCDPipeline:
             np.testing.assert_allclose(transmission.values[i], expected_value, rtol=1e-5)
 
         # check that the variances are higher for the gamma spike pixel and near zero for the dead pixel
-        approximate_variances = np.full((5, 20, 20), 0.047)
+        approximate_variances = np.full((5, 20, 20), 0.0504)
         approximate_variances[:, 22 - 5, 8 - 5] = 0  # dead pixel should have almost zero variance
         approximate_variances[:, 7 - 5, 19 - 5] = 0.4557  # gamma spike pixel should have higher variance
         np.testing.assert_allclose(transmission.variances, approximate_variances, atol=0.004)
@@ -288,10 +288,8 @@ class TestVenusCCDPipeline:
             expected_value = np.full((20, 20), ((81 + i) - 5) / (100 - 5) * 2)
             np.testing.assert_allclose(transmission.values[i], expected_value, rtol=1e-5)
 
-        # Variances are reasonable and reduced by combining runs. Pinned to the corrected
-        # values (~0.0168–0.0180 across the 5 images) after fixing the shared-dark variance
-        # double-count; previously ~0.018 with the over-counted Var(dark).
-        np.testing.assert_allclose(transmission.variances, 0.0174, atol=0.0006)
+        # Combining runs reduces the variances: 0.0185 to 0.0198 across the 5 images, the shared dark counted once.
+        np.testing.assert_allclose(transmission.variances, 0.0191, atol=0.0007)
 
         # The mask should only have the dead pixel masked
         expected_dead_pixel_mask = np.zeros((20, 20), dtype=bool)
@@ -494,7 +492,7 @@ class TestVenusCCDPipeline:
             metadata_check_match=["ManufacturerStr"],
             normalize_by_runs=True,
         )
-        ob = prepare_reference(ob, dim="N_image")
+        ob = prepare_open_beam(ob)
         # Mirror the pipeline's float32 handling: cast the proton-charge
         # coords to float32 and the result to float32, so this structural check stays
         # bit-tight against the float32 pipeline output (the independent first-principles
@@ -513,7 +511,7 @@ class TestVenusCCDPipeline:
         # values, NOT recomposed from the same helpers. A regression inside the
         # shared variance propagation would shift `expected` in lock-step but not
         # these constants, so this is what actually guards the Var(T) property.
-        expected_var_per_image = np.array([0.041279, 0.0419, 0.042523, 0.043149, 0.043778])
+        expected_var_per_image = np.array([0.044309, 0.045005, 0.045705, 0.046408, 0.047115])
         expected_var = np.broadcast_to(expected_var_per_image[:, None, None], no_dark.variances.shape)
         np.testing.assert_allclose(no_dark.variances, expected_var, rtol=1e-3)
 

@@ -36,7 +36,7 @@ from neunorm.pipelines.mars_ccd import run_mars_ccd_pipeline
 from neunorm.pipelines.venus_ccd import run_venus_ccd_pipeline
 from neunorm.processing.air_region_corrector import apply_air_region_correction
 from neunorm.processing.normalizer import normalize_transmission, normalize_with_dark
-from neunorm.processing.reference_preparer import prepare_reference
+from neunorm.processing.reference_preparer import prepare_open_beam, prepare_reference
 from neunorm.processing.roi_clipper import apply_roi
 from neunorm.processing.run_combiner import combine_runs
 from neunorm.tof.pixel_detector import detect_dead_pixels
@@ -244,7 +244,7 @@ def _load_and_combine(pipeline, groups, family, background_roi) -> sc.DataArray:
     return combine_runs([load_stack(paths) for paths in groups], **_combine_kwargs(pipeline, family, background_roi))
 
 
-def _normalize(pipeline, sample, ob, dark, background_roi) -> sc.DataArray:
+def _normalize(pipeline, sample, ob, dark, background_roi, gamma_filter) -> sc.DataArray:
     """The pipeline's normalization: by ``background_roi`` when given, else by proton charge for VENUS."""
     correction = {}
     if background_roi is not None:
@@ -253,7 +253,11 @@ def _normalize(pipeline, sample, ob, dark, background_roi) -> sc.DataArray:
         correction["proton_charge_sample"] = sample.coords["IntegratedPCharge"].astype("float32")
         correction["proton_charge_ob"] = ob.coords["IntegratedPCharge"].astype("float32")
     if dark is not None:
-        return normalize_with_dark(sample, ob, dark, **correction)
+        return normalize_with_dark(
+            sample, ob, dark, sample_filter=apply_gamma_filter if gamma_filter else None, **correction
+        )
+    if gamma_filter:
+        sample = apply_gamma_filter(sample)
     return normalize_transmission(sample, ob, **correction)
 
 
@@ -277,12 +281,10 @@ def _crop_after_combine(
 
     if dark is not None:
         dark = prepare_reference(dark, dim="N_image")
-    ob = prepare_reference(ob, dim="N_image")
+    ob = prepare_open_beam(ob, dark)
     sample.masks["dead_pixels"] = detect_dead_pixels(sample)
-    if gamma_filter:
-        sample = apply_gamma_filter(sample)
 
-    transmission = _normalize(pipeline, sample, ob, dark, background_roi)
+    transmission = _normalize(pipeline, sample, ob, dark, background_roi, gamma_filter)
     if pipeline == "venus":
         if background_roi is not None and "IntegratedPCharge" in transmission.coords:
             del transmission.coords["IntegratedPCharge"]
