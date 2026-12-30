@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `run_mars_ccd_pipeline` and `run_venus_ccd_pipeline` run the gamma filter after the dark image is subtracted, so a pixel that is hot in sample, dark and open beam is corrected and not set to 0. With a dark image and `gamma_filter=True`, these pixels and the pixels that the filter replaces change, in value and uncertainty; with `background_roi`, a hot pixel in the region also changes the scale of the image. `normalize_with_dark` takes `sample_filter`.
+- `run_mars_ccd_pipeline` and `run_venus_ccd_pipeline` use the median of the open-beam frames of all runs if there are three or more, each scaled to the exposure of the median frame, so a gamma track in one of them no longer darkens every image. With three or more frames, all transmission values change slightly and the uncertainty follows the median; one or two frames and the dark images are still averaged. Several runs of several frames are no longer averaged first: all their frames enter one median.
+
 ## [2.6.1] - 2026-12-30
 
 ### Fixed

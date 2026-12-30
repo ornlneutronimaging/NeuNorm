@@ -31,7 +31,7 @@ flowchart TD
 
     subgraph Prepare["3. Reference Preparation"]
         G[Average Dark → 2D]
-        H[Average OB → 2D]
+        H[Median OB → 2D]
     end
 
     subgraph PixelDetect["4. Dead Pixel Detection"]
@@ -39,15 +39,15 @@ flowchart TD
         PM[Dead Pixel Mask]
     end
 
-    subgraph Gamma["5. Gamma Filtering"]
+    subgraph DarkCorr["5. Dark Correction"]
+        DC1["Sample_corr = Sample - Dark"]
+        DC2["OB_corr = OB - Dark"]
+    end
+
+    subgraph Gamma["6. Gamma Filtering"]
         GF{Gamma Filter?}
         GY[Apply Filter]
         GN[Skip]
-    end
-
-    subgraph DarkCorr["6. Dark Correction"]
-        DC1["Sample_corr = Sample - Dark"]
-        DC2["OB_corr = OB - Dark"]
     end
 
     subgraph BeamCorr["7. p_charge Correction"]
@@ -91,12 +91,12 @@ flowchart TD
     G --> PD
     H --> PD
     PD --> PM
-    PM --> GF
+    PM --> DarkCorr
+    DC1 --> GF
     GF -->|Yes| GY
     GF -->|No| GN
-    GY --> DarkCorr
-    GN --> DarkCorr
-    DC1 --> BC
+    GY --> BC
+    GN --> BC
     DC2 --> BC
     BC --> N
     N --> AC1
@@ -174,7 +174,8 @@ flowchart TD
 │  ────────────────────────────────────────────────               │
 │  IF multiple runs provided:                                     │
 │    • Aggregate sample images across runs                        │
-│    • Aggregate OB images across runs                            │
+│    • Join the OB frames of all runs, if three or more; else     │
+│      average them across runs                                   │
 │    • Aggregate dark images across runs                          │
 │    • Average p_charge across runs (normalize_by_runs=True)      │
 │    • Dead pixels detected once on the combined sample           │
@@ -186,8 +187,10 @@ flowchart TD
 │  STEP 3: Prepare Reference Images                               │
 │  ────────────────────────────────                               │
 │  • Average dark images: Dark_avg = mean(Dark, axis=0) → 2D      │
-│  • Average OB images: OB_avg = mean(OB, axis=0) → 2D            │
-│  • Track p_charge_OB = mean(p_charge across OB runs)            │
+│  • OB image: median of three or more frames → 2D, each frame    │
+│    first scaled to the exposure of the median frame, so that a  │
+│    gamma track in one frame drops out; mean of one or two       │
+│  • p_charge_OB is reduced the same way: median or mean          │
 └─────────────────────────────────────────────────────────────────┘
                               ↓
 ┌─────────────────────────────────────────────────────────────────┐
@@ -200,25 +203,28 @@ flowchart TD
 └─────────────────────────────────────────────────────────────────┘
                               ↓
 ┌─────────────────────────────────────────────────────────────────┐
-│  STEP 5: Gamma Filtering (Optional)                             │
-│  ──────────────────────────────────                             │
-│  Less critical at VENUS than MARS (no adjacent SANS beamline)   │
-│                                                                 │
-│  IF gamma filtering requested:                                  │
-│    FOR each image:                                              │
-│      • Detect gamma spikes (outliers > threshold)               │
-│      • Replace with local median (3x3 neighborhood)             │
-└─────────────────────────────────────────────────────────────────┘
-                              ↓
-┌─────────────────────────────────────────────────────────────────┐
-│  STEP 6: Dark Current Correction                                │
+│  STEP 5: Dark Current Correction                                │
 │  ───────────────────────────────                                │
 │  FOR each image i in Sample stack:                              │
 │    Sample_corr[i] = Sample[i] - Dark_avg                        │
 │                                                                 │
-│  OB_corr = OB_avg - Dark_avg                                    │
+│  OB_corr = OB image - Dark_avg                                  │
 │                                                                 │
-│  Handle negative values: clip to zero or flag as invalid        │
+│  Handle negative OB_corr values: clip to zero or flag as invalid│
+└─────────────────────────────────────────────────────────────────┘
+                              ↓
+┌─────────────────────────────────────────────────────────────────┐
+│  STEP 6: Gamma Filtering (Optional)                             │
+│  ──────────────────────────────────                             │
+│  Less critical at VENUS than MARS (no adjacent SANS beamline)   │
+│                                                                 │
+│  IF gamma filtering requested:                                  │
+│    FOR each dark-corrected image:                               │
+│      • Detect gamma spikes (outliers > threshold)               │
+│      • Replace with local median (3x3 neighborhood)             │
+│                                                                 │
+│  Then clip negative Sample_corr values to zero, also without    │
+│  gamma filtering                                                │
 └─────────────────────────────────────────────────────────────────┘
                               ↓
 ┌─────────────────────────────────────────────────────────────────┐
@@ -271,6 +277,8 @@ flowchart TD
 │  ─────────────────────────────────────                          │
 │  Sources of uncertainty:                                        │
 │    • Poisson: σ_counts = √(N)                                   │
+│    • Median of N ≥ 3 OB frames: σ_OB² = π / (2N + a)            │
+│      · (N / Σ 1/σ_i)², a = 1 (N odd), 2.5 (N even)              │
 │    • p_charge: σ_p (Gaussian, from DAQ)                         │
 │    • Air region: σ_air (if air correction applied)              │
 │                                                                 │

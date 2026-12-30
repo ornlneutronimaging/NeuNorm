@@ -14,7 +14,7 @@ from neunorm import __version__
 from neunorm.loaders.stack_loader import load_stack
 from neunorm.pipelines.mars_ccd import run_mars_ccd_pipeline
 from neunorm.processing.normalizer import normalize_transmission
-from neunorm.processing.reference_preparer import prepare_reference
+from neunorm.processing.reference_preparer import prepare_open_beam
 from neunorm.processing.run_combiner import combine_runs
 
 
@@ -193,7 +193,7 @@ class TestMarsCCDPipeline:
         for i in range(5):
             np.testing.assert_allclose(image.values[i], (81 + i - 5) / (100 - 5), rtol=1e-5)
         # Check uncertainty data exists and is reasonable
-        np.testing.assert_allclose(image.variances, 0.011, rtol=0.15)
+        np.testing.assert_allclose(image.variances, 0.0126, rtol=0.05)
         assert "scitiff-mask" in image.masks
         assert image.masks["scitiff-mask"].shape == (5, 20, 20)
         np.testing.assert_array_equal(image.masks["scitiff-mask"].values, False)
@@ -243,7 +243,7 @@ class TestMarsCCDPipeline:
             np.testing.assert_allclose(transmission.values[i], expected_value, rtol=1e-5)
 
         # check that the variances are higher for the gamma spike pixel and near zero for the dead pixel
-        approximate_variances = np.full((5, 20, 20), 0.011)
+        approximate_variances = np.full((5, 20, 20), 0.0126)
         approximate_variances[:, 22 - 5, 8 - 5] = 0  # dead pixel should have almost zero variance
         approximate_variances[:, 7 - 5, 19 - 5] = 0.114  # gamma spike pixel should have higher variance
         np.testing.assert_allclose(transmission.variances, approximate_variances, atol=0.002)
@@ -413,7 +413,7 @@ class TestMarsCCDPipeline:
             metadata_check_match=match_keys,
             normalize_by_runs=True,
         )
-        ob = prepare_reference(ob, dim="N_image")
+        ob = prepare_open_beam(ob)
         expected = normalize_transmission(sample, ob)
         # The pipeline produces float32 normalized data end-to-end. MARS
         # has no proton-charge division, so loaders being float32 keeps the whole path
@@ -426,7 +426,7 @@ class TestMarsCCDPipeline:
         # values, NOT recomposed from the same helpers. A regression inside the
         # shared variance propagation would shift `expected` in lock-step but not
         # these constants, so this is what actually guards the Var(T) property.
-        expected_var_per_image = np.array([0.010287, 0.010441, 0.010596, 0.010752, 0.010908])
+        expected_var_per_image = np.array([0.011045, 0.011218, 0.011392, 0.011567, 0.011743])
         expected_var = np.broadcast_to(expected_var_per_image[:, None, None], no_dark.variances.shape)
         np.testing.assert_allclose(no_dark.variances, expected_var, rtol=1e-3)
 
