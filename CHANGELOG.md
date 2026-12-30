@@ -9,11 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- `run_venus_tpx3_event_pipeline` defaults to `detector_shape=(512, 512)`, the grid of the VENUS event IDs; `(514, 514)` put events on wrong pixels.
-- `run_venus_tpx3_event_pipeline` loads the SNS event files that rustpix writes: proton charge and duration may be scalars, and several runs may all lack the detector logs.
-- `run_venus_tpx3_event_pipeline` logs a warning that names the file when its proton charge is 0.
 - `run_mars_ccd_pipeline` and `run_venus_ccd_pipeline` run the gamma filter after the dark image is subtracted, so a pixel that is hot in sample, dark and open beam is corrected and not set to 0. With a dark image and `gamma_filter=True`, these pixels and the pixels that the filter replaces change, in value and uncertainty; with `background_roi`, a hot pixel in the region also changes the scale of the image. `normalize_with_dark` takes `sample_filter`.
 - `run_mars_ccd_pipeline` and `run_venus_ccd_pipeline` use the median of the open-beam frames of all runs if there are three or more, each scaled to the exposure of the median frame, so a gamma track in one of them no longer darkens every image. With three or more frames, all transmission values change slightly and the uncertainty follows the median; one or two frames and the dark images are still averaged. Several runs of several frames are no longer averaged first: all their frames enter one median.
+
+## [2.6.1] - 2026-12-30
+
+### Fixed
+
+- `run_venus_tpx3_event_pipeline` defaults to `detector_shape=(512, 512)`, the grid of the VENUS event IDs; `(514, 514)` put events on wrong pixels. Images from the default are now 512 x 512. Check any region that was chosen on an image from the old default.
+- `run_venus_tpx3_event_pipeline` loads the SNS event files that rustpix writes: proton charge and duration may be scalars, and several runs may all lack the detector logs.
+- `run_venus_tpx3_event_pipeline` logs a warning that names the file when its proton charge is 0.
 
 ## [2.6.0] - 2026-10-02
 
@@ -896,6 +901,7 @@ documentation are archived under
 [`archive/neunorm-1.x/`](archive/neunorm-1.x/); released 1.x versions remain
 available on PyPI and the `conda-forge` channel (`pip install "NeuNorm<2"`).
 
+[2.6.1]: https://github.com/ornlneutronimaging/NeuNorm/releases/tag/v2.6.1
 [2.6.0]: https://github.com/ornlneutronimaging/NeuNorm/releases/tag/v2.6.0
 [2.5.0]: https://github.com/ornlneutronimaging/NeuNorm/releases/tag/v2.5.0
 [2.4.0]: https://github.com/ornlneutronimaging/NeuNorm/releases/tag/v2.4.0
