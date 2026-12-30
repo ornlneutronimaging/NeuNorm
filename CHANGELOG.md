@@ -7,9 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.6.1] - 2026-12-30
+
 ### Fixed
 
-- `run_venus_tpx3_event_pipeline` defaults to `detector_shape=(512, 512)`, the grid of the VENUS event IDs; `(514, 514)` put events on wrong pixels.
+- `run_venus_tpx3_event_pipeline` defaults to `detector_shape=(512, 512)`, the grid of the VENUS event IDs; `(514, 514)` put events on wrong pixels. Images from the default are now 512 x 512. Check any region that was chosen on an image from the old default.
 - `run_venus_tpx3_event_pipeline` loads the SNS event files that rustpix writes: proton charge and duration may be scalars, and several runs may all lack the detector logs.
 - `run_venus_tpx3_event_pipeline` logs a warning that names the file when its proton charge is 0.
 
@@ -894,6 +896,7 @@ documentation are archived under
 [`archive/neunorm-1.x/`](archive/neunorm-1.x/); released 1.x versions remain
 available on PyPI and the `conda-forge` channel (`pip install "NeuNorm<2"`).
 
+[2.6.1]: https://github.com/ornlneutronimaging/NeuNorm/releases/tag/v2.6.1
 [2.6.0]: https://github.com/ornlneutronimaging/NeuNorm/releases/tag/v2.6.0
 [2.5.0]: https://github.com/ornlneutronimaging/NeuNorm/releases/tag/v2.5.0
 [2.4.0]: https://github.com/ornlneutronimaging/NeuNorm/releases/tag/v2.4.0
