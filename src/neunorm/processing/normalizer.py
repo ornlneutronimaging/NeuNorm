@@ -704,8 +704,9 @@ def normalize_with_dark(
         See ``normalize_transmission``: ``False`` skips the strictly-positive/finite pooled-mean
         guard and lets zeros propagate (legacy 1.x semantics).
     sample_filter : callable, optional
-        Replaces outliers in the dark-corrected sample, before negative values become 0. It must keep the
-        dimensions and take replacements from other pixels, such as ``apply_gamma_filter``.
+        Replaces outliers in the dark-corrected sample, before negative values become 0. It must
+        return a new array with the same dimensions, leave its input unchanged and take replacements from other
+        pixels, such as ``apply_gamma_filter``.
     progress : bool or callable, optional
         Progress reporting, off by default. Reports the two dark subtractions, then hands the reporter
         to ``normalize_transmission`` so its steps continue the same count instead of restarting. The
