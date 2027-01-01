@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.7.0] - 2027-01-01
+
+With three or more open beams, or a hot pixel in `background_roi`, all values from the MARS and VENUS camera pipelines change. Do not mix results from 2.7.0 and earlier versions. Full MARS frames with many open-beam runs need more memory: 23 GB instead of 9 GB for 28 frames of 6300 x 6100.
+
 ### Fixed
 
 - `run_mars_ccd_pipeline` and `run_venus_ccd_pipeline` run the gamma filter after the dark image is subtracted, so a pixel that is hot in sample, dark and open beam is corrected and not set to 0. With a dark image and `gamma_filter=True`, these pixels and the pixels that the filter replaces change, in value and uncertainty; with `background_roi`, a hot pixel in the region also changes the scale of the image. `normalize_with_dark` takes `sample_filter`.
@@ -901,6 +905,7 @@ documentation are archived under
 [`archive/neunorm-1.x/`](archive/neunorm-1.x/); released 1.x versions remain
 available on PyPI and the `conda-forge` channel (`pip install "NeuNorm<2"`).
 
+[2.7.0]: https://github.com/ornlneutronimaging/NeuNorm/releases/tag/v2.7.0
 [2.6.1]: https://github.com/ornlneutronimaging/NeuNorm/releases/tag/v2.6.1
 [2.6.0]: https://github.com/ornlneutronimaging/NeuNorm/releases/tag/v2.6.0
 [2.5.0]: https://github.com/ornlneutronimaging/NeuNorm/releases/tag/v2.5.0
