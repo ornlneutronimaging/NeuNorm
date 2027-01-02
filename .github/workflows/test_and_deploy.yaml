@@ -44,7 +44,7 @@ jobs:
       # CODECOV_TOKEN is absent (e.g. fork PRs, where secrets are withheld) so it does
       # not emit warnings; fail_ci_if_error=false keeps CI green regardless. See #139.
       - name: Upload coverage to codecov
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
         if: matrix.os == 'ubuntu-latest' && github.actor != 'dependabot[bot]' && env.CODECOV_TOKEN != ''
         with:
           token: ${{ env.CODECOV_TOKEN }}
@@ -269,7 +269,7 @@ jobs:
         run: ls -la dist/conda dist/pypi
 
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3 # v3.1.0
+        uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3.1.1
         with:
           files: |
             dist/conda/*
